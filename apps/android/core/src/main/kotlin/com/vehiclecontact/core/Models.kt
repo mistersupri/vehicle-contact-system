@@ -12,7 +12,9 @@ val VcsJson = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInpu
 )
 @Serializable data class UserResponse(val user: User)
 /** Login: pemilik langsung mendapat `user`; admin mendapat `mfa_required` (MFA hanya di web). */
-@Serializable data class LoginResponse(val user: User? = null, val mfa_required: Boolean = false)
+@Serializable data class MfaSetup(val secret: String = "")
+@Serializable data class LoginResponse(val user: User? = null, val mfa_required: Boolean = false, val mfa_token: String? = null, val mfa_setup: MfaSetup? = null)
+@Serializable data class MfaVerifyRequest(val mfa_token: String, val code: String)
 @Serializable data class LoginRequest(val email: String, val password: String)
 @Serializable data class RegisterRequest(val name: String, val email: String, val password: String)
 @Serializable data class RegisterResponse(val ok: Boolean = true, val email_sent: Boolean = true)

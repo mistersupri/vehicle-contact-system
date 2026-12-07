@@ -85,6 +85,7 @@ class ApiClient(var baseUrl: String, val http: OkHttpClient, val json: kotlinx.s
 
     // ---- Endpoint ----
     suspend fun login(email: String, password: String): LoginResponse = send("POST", "/auth/login", LoginRequest(email, password))
+    suspend fun mfaVerify(token: String, code: String): User = send<UserResponse, MfaVerifyRequest>("POST", "/auth/mfa/verify", MfaVerifyRequest(token, code)).user
     suspend fun me(): User = get<UserResponse>("/auth/me").user
     suspend fun logout() { send<Ok>("POST", "/auth/logout") }
     suspend fun register(name: String, email: String, password: String): RegisterResponse = send("POST", "/auth/register", RegisterRequest(name, email, password))

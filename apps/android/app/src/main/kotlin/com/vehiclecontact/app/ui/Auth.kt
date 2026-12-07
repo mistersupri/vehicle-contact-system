@@ -48,6 +48,18 @@ private fun LoginForm(onRegister: () -> Unit, onForgot: () -> Unit) {
     var showServer by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var mfaToken by remember { mutableStateOf<String?>(null) }
+    var mfaSecret by remember { mutableStateOf<String?>(null) }
+    var code by rememberSaveable { mutableStateOf("") }
+
+    fun verify() {
+        val t = mfaToken ?: return
+        busy = true; error = null
+        scope.launch {
+            try { app.onLoggedIn(app.api.mfaVerify(t, code)) }
+            catch (e: ApiException) { error = e.message; if (e.code == "MFA_EXPIRED") { mfaToken = null; code = "" } } finally { busy = false }
+        }
+    }
 
     fun submit() {
         val url = normalizeServerUrl(server)
@@ -58,11 +70,25 @@ private fun LoginForm(onRegister: () -> Unit, onForgot: () -> Unit) {
                 app.setServer(url)
                 val r = app.api.login(email.trim(), pass)
                 val user = r.user
-                if (r.mfa_required || user == null) error = "Akun administrator dikelola lewat situs web (butuh MFA)." else app.onLoggedIn(user)
+                if (r.mfa_required && r.mfa_token != null) { mfaToken = r.mfa_token; mfaSecret = r.mfa_setup?.secret?.takeIf { it.isNotEmpty() } }
+                else if (user == null) error = "Login gagal" else app.onLoggedIn(user)
             } catch (e: ApiException) { error = e.message } finally { busy = false }
         }
     }
 
+    if (mfaToken != null) {
+        Text("Verifikasi dua langkah", fontSize = 32.sp, fontWeight = FontWeight.SemiBold, lineHeight = 36.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(if (mfaSecret != null) "Administrator wajib memakai MFA. Tambahkan kunci berikut ke aplikasi authenticator (Google Authenticator, Authy, dll), lalu masukkan kode 6 digit." else "Masukkan kode 6 digit dari aplikasi authenticator Anda.", color = Muted)
+        mfaSecret?.let { Spacer(Modifier.height(12.dp)); Panel(modifier = Modifier.fillMaxWidth()) { Text(it, modifier = Modifier.padding(16.dp), fontWeight = FontWeight.Bold, fontSize = 16.sp) } }
+        Spacer(Modifier.height(16.dp))
+        FormField("Kode 6 digit", code, { code = it.filter(Char::isDigit).take(6) }, keyboard = KeyboardType.Number)
+        error?.let { Spacer(Modifier.height(12.dp)); ErrorBox(it) }
+        Spacer(Modifier.height(20.dp))
+        BigButton("Verifikasi", ::verify, loading = busy, enabled = code.length == 6)
+        TextButton(onClick = { mfaToken = null; mfaSecret = null; code = ""; error = null }) { Text("Kembali", color = Brand) }
+        return
+    }
     Text("Selamat datang kembali", fontSize = 32.sp, fontWeight = FontWeight.SemiBold, lineHeight = 36.sp)
     Spacer(Modifier.height(6.dp)); Text("Masuk untuk mengelola kendaraan dan menerima panggilan.", color = Muted)
     Spacer(Modifier.height(24.dp))
