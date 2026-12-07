@@ -170,3 +170,39 @@ test('notifikasi teks bertanda MENDESAK; kanal Email (akun pemilik) mengirim lap
   senders.EMAIL.send = orig;
   assert.equal((await o.post('/notifications/test', { channel: 'EMAIL' })).status, 200);
 });
+
+test('panggilan internet terkunci sampai pengunjung mengirim 3 notifikasi mendesak; pemilik cukup konfirmasi terbaca', async () => {
+  const { setSetting } = await import('../src/db.ts');
+  setSetting('alert_cooldown_seconds', 0);
+  const o = await owner('gate@example.com');
+  const v = (await o.post('/vehicles', { ...car, plate_number: 'B 7 GT' })).body.vehicle; const t = tokenOf(v.qr.public_url);
+  await o.patch('/call-settings', { call_availability: 'ALWAYS' });
+  const vis = new Client();
+
+  let info = (await vis.get(`/public/vehicles/${t}`)).body.calls;
+  assert.equal(info.alerts_required, 3); assert.equal(info.alerts_sent, 0); assert.equal(info.webrtc_locked, true);
+  let call = await vis.post('/public/calls', { vehicle_token: t, client_id: 'client-gate-1' });
+  assert.equal(call.status, 403); assert.equal(call.body.error.code, 'ALERTS_REQUIRED');
+
+  for (let i = 1; i <= 2; i++) {
+    assert.equal((await vis.post(`/public/vehicles/${t}/alerts`, { message: `ke-${i}` })).status, 201);
+    assert.equal((await vis.get(`/public/vehicles/${t}`)).body.calls.alerts_sent, i);
+  }
+  assert.equal((await vis.post('/public/calls', { vehicle_token: t, client_id: 'client-gate-1' })).status, 403, 'baru 2 dari 3');
+  // pengunjung lain (sumber berbeda) tidak ikut terbuka
+  const other = (await vis.post(`/public/vehicles/${t}/alerts`, { message: 'ke-3' })).body;
+  assert.ok(other.reference, JSON.stringify(other));
+  info = (await vis.get(`/public/vehicles/${t}`)).body.calls;
+  assert.equal(info.webrtc_locked, false); assert.equal(info.alerts_sent, 3);
+  assert.equal((await vis.post('/public/calls', { vehicle_token: t, client_id: 'client-gate-1' })).status, 201);
+
+  // konfirmasi terbaca oleh pemilik terlihat oleh pengunjung
+  assert.equal((await vis.get(`/public/vehicles/${t}/alerts/status`)).body.read, false);
+  const rep = all<any>("SELECT id FROM reports WHERE vehicle_id=? AND urgent=1 ORDER BY created_at DESC", v.id)[0];
+  assert.equal((await o.patch(`/reports/${rep.id}/status`, { status: 'READ' })).status, 200);
+  assert.equal((await vis.get(`/public/vehicles/${t}/alerts/status`)).body.read, true);
+
+  // pemilik mematikan notifikasi mendesak → syarat tidak diberlakukan
+  await o.patch('/call-settings', { allow_urgent_alerts: false });
+  assert.equal((await new Client().get(`/public/vehicles/${t}`)).body.calls.webrtc_locked, false);
+});

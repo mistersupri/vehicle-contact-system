@@ -24,6 +24,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.vehiclecontact.app.MainActivity
 import com.vehiclecontact.app.ui.Coral
 import com.vehiclecontact.app.ui.HeroBrush
@@ -54,13 +57,19 @@ class AlertActivity : ComponentActivity() {
                         getSystemService(NotificationManager::class.java).cancel(NotificationHelper.ID_ALERT)
                         finish()
                     }
+                    val confirm = {
+                        // Konfirmasi "sudah dibaca": status laporan jadi READ, pengunjung melihatnya di halaman publik
+                        val id = a.reportId
+                        CoroutineScope(Dispatchers.IO).launch { runCatching { vecs.api.setReportStatus(id, "READ", "Dikonfirmasi dari notifikasi mendesak") } }
+                        close()
+                    }
                     UrgentScreen(
                         name = a.vehicleName, plate = a.plate, label = a.categoryLabel, message = a.message,
                         onOpen = {
                             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                             close()
                         },
-                        onDismiss = close,
+                        onDismiss = confirm,
                     )
                 }
             }
@@ -89,12 +98,12 @@ private fun UrgentScreen(name: String?, plate: String, label: String, message: S
             Spacer(Modifier.height(18.dp))
             Text(message?.takeIf { it.isNotBlank() } ?: "Seseorang membutuhkan respons Anda segera.", color = Color.White.copy(alpha = .78f), fontSize = 17.sp, textAlign = TextAlign.Center)
         }
-        Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp)).background(Color.White).clickable(onClick = onOpen), contentAlignment = Alignment.Center) {
-            Text("Lihat Laporan", color = Color(0xFF0A1A35), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = .14f)).clickable(onClick = onOpen), contentAlignment = Alignment.Center) {
+            Text("Lihat Laporan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }
         Spacer(Modifier.height(10.dp))
-        Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-            Text("Tutup", color = Color.White.copy(alpha = .8f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp)).background(com.vehiclecontact.app.ui.Green).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
+            Text("Sudah Dibaca", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }
     }
 }

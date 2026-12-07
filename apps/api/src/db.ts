@@ -171,7 +171,8 @@ export const DEFAULT_SETTINGS = {
   report_rate_limit: 5, // laporan per kendaraan
   report_rate_window_minutes: 10,
   call_cooldown_seconds: 30,
-  alert_cooldown_seconds: 120, // jeda antar notifikasi mendesak per kendaraan
+  alert_cooldown_seconds: 30, // jeda antar notifikasi mendesak per kendaraan
+  alerts_before_call: 3, // notifikasi mendesak yang harus dikirim pengunjung sebelum boleh menelepon (0 = langsung)
   pstn_daily_limit_per_vehicle: 5,
   pstn_allowed_prefixes: '+62',
 };

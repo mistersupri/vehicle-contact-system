@@ -82,7 +82,7 @@ export function ActiveUi({ title, name, plate, status, seconds, connected, muted
 }
 
 /** Notifikasi mendesak: layar penuh bergaya panggilan, tetapi bukan panggilan (tanpa suara/WebRTC). */
-export function UrgentUi({ name, plate, label, message, onOpen, onDismiss }: { name?: string | null; plate: string; label: string; message: string; onOpen: () => void; onDismiss: () => void }) {
+export function UrgentUi({ name, plate, label, message, onOpen, onConfirm, busy }: { name?: string | null; plate: string; label: string; message: string; onOpen: () => void; onConfirm: () => void; busy?: boolean }) {
   return (
     <CallShell role="alertdialog" label="Notifikasi mendesak">
       <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
@@ -94,11 +94,11 @@ export function UrgentUi({ name, plate, label, message, onOpen, onDismiss }: { n
           <p className="text-xs font-semibold uppercase tracking-wide text-white/45">{label}</p>
           <p className="mt-1 text-[15px] leading-relaxed text-white/90">{message}</p>
         </div>
-        <p className="mt-4 text-xs text-white/40">Ini pemberitahuan, bukan panggilan suara.</p>
+        <p className="mt-4 text-xs text-white/40">Ini pemberitahuan, bukan panggilan suara. Ketuk “Sudah dibaca” agar pengunjung tahu Anda sudah melihatnya.</p>
       </div>
       <div className="mx-auto flex w-full max-w-sm gap-3 px-6 pb-12 safe-bottom">
-        <button onClick={onDismiss} className="h-14 flex-1 rounded-2xl bg-white/10 font-semibold text-white transition active:scale-[.98]">Abaikan</button>
-        <button onClick={onOpen} className="h-14 flex-[1.4] rounded-2xl bg-coral font-semibold text-white shadow-[0_10px_28px_-8px_rgba(229,72,77,.7)] transition active:scale-[.98]">Lihat laporan</button>
+        <button onClick={onOpen} className="h-14 flex-1 rounded-2xl bg-white/10 font-semibold text-white transition active:scale-[.98]">Lihat laporan</button>
+        <button onClick={onConfirm} disabled={busy} className="h-14 flex-[1.4] rounded-2xl bg-[#13B77D] font-semibold text-white shadow-[0_10px_28px_-8px_rgba(19,183,125,.7)] transition active:scale-[.98] disabled:opacity-60">Sudah dibaca</button>
       </div>
     </CallShell>
   );

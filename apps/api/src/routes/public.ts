@@ -6,7 +6,7 @@ import { AppError, ipHash, notFound, parse } from '../lib/http.ts';
 import { decrypt, encrypt, hmac, publicReference, uuid } from '../lib/security.ts';
 import { processImage } from '../lib/storage.ts';
 import { enqueue } from '../lib/notify.ts';
-import { createWebrtcCall, callerToken, settingsFor, webrtcUnavailableReason, logEvent, inQuietHours } from '../lib/calls.ts';
+import { createWebrtcCall, callerToken, settingsFor, webrtcUnavailableReason, logEvent, inQuietHours, alertGate } from '../lib/calls.ts';
 import { isOwnerOnline, sendToOwner } from '../lib/hub.ts';
 import { getIceServers } from '../lib/ice.ts';
 import { getTelephony, telephonyReady } from '../lib/telephony.ts';
@@ -33,13 +33,14 @@ function abuse(vehicleId: string | null, type: string, source: string, details: 
 }
 
 /** Batas laju laporan (per kendaraan & per sumber). Dipakai laporan biasa dan notifikasi mendesak. */
-function enforceReportLimits(v: any, ip: string) {
+function enforceReportLimits(v: any, ip: string, urgent = false) {
   const limit = getSetting('report_rate_limit'), windowMin = getSetting('report_rate_window_minutes');
   const recent = get<any>('SELECT COUNT(*) c FROM reports WHERE vehicle_id=? AND created_at>?', v.id, new Date(Date.now() - windowMin * 60_000).toISOString());
   if (recent.c >= limit) {
     abuse(v.id, 'report.rate_limited', ip);
     throw new AppError(429, 'RATE_LIMITED', `Terlalu banyak laporan untuk kendaraan ini. Coba lagi dalam ${windowMin} menit.`);
   }
+  if (urgent) return; // notifikasi mendesak punya cooldown sendiri (alert_cooldown_seconds)
   const sameSource = get<any>('SELECT COUNT(*) c FROM reports WHERE vehicle_id=? AND source_ip_hash=? AND created_at>?', v.id, ip, new Date(Date.now() - 60_000).toISOString());
   if (sameSource.c >= 2) { abuse(v.id, 'report.source_cooldown', ip); throw new AppError(429, 'RATE_LIMITED', 'Mohon tunggu sebentar sebelum mengirim laporan lagi'); }
 }
@@ -79,6 +80,7 @@ export default async function publicRoutes(app: FastifyInstance) {
     reply.header('cache-control', 'no-store').header('x-robots-tag', 'noindex, nofollow');
     if (!active) return { active: false, plate_masked: vehicle.plate_number.replace(/.(?=.{3})/g, '•') };
     const s = settingsFor(vehicle.user_id);
+    const gate = alertGate(vehicle, ipHash(req));
     const cats = all('SELECT code,label,description FROM report_categories WHERE active=1 ORDER BY sort');
     return {
       active: true,
@@ -91,6 +93,9 @@ export default async function publicRoutes(app: FastifyInstance) {
         webrtc_unavailable_reason: webrtcUnavailableReason(vehicle.user_id),
         pstn_available: !!s.pstn_enabled && telephonyReady() && !!s.owner_phone_encrypted,
         alerts_available: !!s.allow_urgent_alerts,
+        alerts_required: gate.required,
+        alerts_sent: Math.min(gate.sent, gate.required),
+        webrtc_locked: !gate.unlocked,
       },
     };
   });
@@ -143,7 +148,7 @@ export default async function publicRoutes(app: FastifyInstance) {
       abuse(v.id, 'alert.cooldown', ip);
       throw new AppError(429, 'COOLDOWN', `Notifikasi mendesak baru saja dikirim. Tunggu ${cooldown} detik sebelum mencoba lagi.`);
     }
-    enforceReportLimits(v, ip);
+    enforceReportLimits(v, ip, true);
     const cat = get<any>('SELECT code,label FROM report_categories WHERE code=? AND active=1', b.category ?? 'OTHER') ?? get<any>("SELECT code,label FROM report_categories WHERE code='OTHER'");
     const message = b.message ?? 'Notifikasi mendesak: seseorang meminta pemilik segera datang ke kendaraan.';
     const { id, reference } = insertReport({ v, cat, message, name: null, phone: null, ip, attachmentIds: [], urgent: true });
@@ -153,6 +158,15 @@ export default async function publicRoutes(app: FastifyInstance) {
     const online = isOwnerOnline(v.user_id);
     if (live) sendToOwner(v.user_id, { type: 'alert:urgent', report_id: id, reference, plate: v.plate_number, vehicle_name: v.name ?? null, category: cat.code, category_label: cat.label, message, at: now() });
     return reply.status(201).send({ reference, delivered_live: live && online, quiet_hours: !live });
+  });
+
+  // Status notifikasi mendesak terakhir dari sumber ini: apakah pemilik sudah mengonfirmasi membaca
+  app.get('/public/vehicles/:token/alerts/status', publicLimit(60), async (req, reply) => {
+    const ip = ipHash(req);
+    const { vehicle } = resolveToken((req.params as any).token);
+    reply.header('cache-control', 'no-store');
+    const r = get<any>('SELECT public_reference ref, status FROM reports WHERE vehicle_id=? AND urgent=1 AND source_ip_hash=? ORDER BY created_at DESC LIMIT 1', vehicle.id, ip);
+    return r ? { reference: r.ref, read: r.status !== 'NEW' } : { reference: null, read: false };
   });
 
   // Pelaporan penyalahgunaan layanan oleh siapa saja (footer halaman publik)
@@ -177,6 +191,8 @@ export default async function publicRoutes(app: FastifyInstance) {
     const v = requireActive(body.vehicle_token, ip);
     const s = settingsFor(v.user_id);
     if (!s.allow_anonymous_webrtc) throw new AppError(403, 'ANONYMOUS_DISABLED', 'Pemilik tidak menerima panggilan anonim');
+    const gate = alertGate(v, ip);
+    if (!gate.unlocked) throw new AppError(403, 'ALERTS_REQUIRED', `Kirim ${gate.required - gate.sent} notifikasi mendesak lagi sebelum menelepon`, { fallback: 'message' });
     const call = createWebrtcCall(v, `${ip}:${body.client_id ?? ''}`);
     return reply.status(201).send({
       call_id: call.id, reference: call.public_reference, signaling_token: callerToken(call.id),

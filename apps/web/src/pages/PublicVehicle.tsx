@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Ban, BellRing, Camera, Check, Copy, Ellipsis, Headphones, ImagePlus, Lightbulb, Loader2, Lock, MessageSquarePlus, MicOff, Palette, Phone, PhoneForwarded, PhoneOff, QrCode, Send, Shield, ShieldAlert, TriangleAlert, User, X, Bell, ParkingCircle } from 'lucide-react';
 import { api, ApiError, errMsg } from '../lib/api';
 import type { Category } from '../lib/types';
@@ -13,7 +13,7 @@ interface PublicInfo {
   active: boolean; plate_masked?: string;
   vehicle: { plate_number: string; vehicle_type: string; brand: string | null; model: string | null; color: string | null; owner_display_name: string };
   categories: Category[]; limits: { message_max: number; photos_max: number; photo_bytes_max: number };
-  calls: { webrtc_enabled: boolean; webrtc_available: boolean; webrtc_unavailable_reason: string | null; pstn_available: boolean; alerts_available: boolean };
+  calls: { webrtc_enabled: boolean; webrtc_available: boolean; webrtc_unavailable_reason: string | null; pstn_available: boolean; alerts_available: boolean; alerts_required: number; alerts_sent: number; webrtc_locked: boolean };
 }
 const CAT_ICON: Record<string, typeof Ban> = { PARKING: ParkingCircle, ACCESS: Ban, LIGHT: Lightbulb, EMERGENCY: TriangleAlert, DAMAGE: ShieldAlert, OTHER: Ellipsis };
 
@@ -46,8 +46,8 @@ export default function PublicVehicle() {
   const options = (
     <div className="space-y-3">
       <Option primary icon={<MessageSquarePlus />} title="Kirim Laporan" desc="Tulis pesan dan lampirkan foto untuk pemilik kendaraan" onClick={() => setReport(true)} />
-      {c.webrtc_enabled && <Option tone="green" icon={<Phone />} title="Panggil via Internet" desc={c.webrtc_available ? 'Panggilan audio gratis melalui WebRTC' : (reason[c.webrtc_unavailable_reason ?? ''] ?? 'Tidak tersedia')} disabled={!c.webrtc_available} onClick={() => setCalling(true)} />}
-      {c.alerts_available && <Option tone="red" icon={<BellRing />} title="Notifikasi Mendesak" desc="Layar penuh di ponsel pemilik · tanpa suara panggilan" onClick={() => setUrgent(true)} />}
+      {c.webrtc_enabled && <Option tone="green" icon={<Phone />} title="Panggil via Internet" desc={!c.webrtc_available ? (reason[c.webrtc_unavailable_reason ?? ''] ?? 'Tidak tersedia') : c.webrtc_locked ? `Terkunci — kirim Notifikasi Mendesak dulu (${c.alerts_sent}/${c.alerts_required})` : 'Panggilan audio gratis melalui WebRTC'} disabled={!c.webrtc_available} onClick={() => (c.webrtc_locked ? setUrgent(true) : setCalling(true))} />}
+      {c.alerts_available && <Option tone="red" icon={<BellRing />} title="Notifikasi Mendesak" desc={c.webrtc_enabled && c.alerts_required > 0 ? `Layar penuh di ponsel pemilik · ${Math.min(c.alerts_sent, c.alerts_required)}/${c.alerts_required} untuk membuka panggilan` : 'Layar penuh di ponsel pemilik · tanpa suara panggilan'} onClick={() => setUrgent(true)} />}
       {c.pstn_available && <Option tone="amber" icon={<PhoneForwarded />} title="Telepon Biasa" desc="Mungkin dikenakan biaya pulsa operator" onClick={() => setPstn(true)} />}
     </div>
   );
@@ -77,7 +77,7 @@ export default function PublicVehicle() {
       </div>
 
       <ReportSheet open={report} onClose={() => setReport(false)} token={token} info={d} />
-      <UrgentSheet open={urgent} onClose={() => setUrgent(false)} token={token} info={d} onFallback={() => { setUrgent(false); setReport(true); }} />
+      <UrgentSheet open={urgent} onClose={() => setUrgent(false)} token={token} info={d} onFallback={() => { setUrgent(false); setReport(true); }} onCall={() => setCalling(true)} />
       <PstnSheet open={pstn} onClose={() => setPstn(false)} token={token} onFallback={() => { setPstn(false); setReport(true); }} />
       {calling && <CallScreen token={token} plate={v.plate_number} onClose={() => setCalling(false)} onFallback={() => { setCalling(false); setReport(true); }} />}
     </div>
@@ -194,14 +194,18 @@ function ReportSheet({ open, onClose, token, info }: { open: boolean; onClose: (
 }
 
 // ---------------- Notifikasi mendesak (tanpa panggilan, tanpa TURN) ----------------
-function UrgentSheet({ open, onClose, token, info, onFallback }: { open: boolean; onClose: () => void; token: string; info: PublicInfo; onFallback: () => void }) {
+function UrgentSheet({ open, onClose, token, info, onFallback, onCall }: { open: boolean; onClose: () => void; token: string; info: PublicInfo; onFallback: () => void; onCall: () => void }) {
+  const qc = useQueryClient();
   const [category, setCategory] = useState('ACCESS'); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [fallback, setFallback] = useState(false);
   const [done, setDone] = useState<{ ref: string; live: boolean; quiet: boolean } | null>(null);
   useEffect(() => { if (!open) { setDone(null); setError(''); setMessage(''); setFallback(false); } }, [open]);
+  // Setelah terkirim: pantau konfirmasi "sudah dibaca" dari pemilik
+  const st = useQuery({ queryKey: ['alert-status', token, done?.ref], enabled: !!done, refetchInterval: (q) => (q.state.data?.read ? false : 4000), queryFn: () => api<{ read: boolean }>(`/public/vehicles/${token}/alerts/status`) });
+  const need = Math.max(0, info.calls.alerts_required - info.calls.alerts_sent);
   const cats = info.categories.filter((c) => ['ACCESS', 'PARKING', 'EMERGENCY', 'DAMAGE', 'OTHER'].includes(c.code));
   const send = async () => {
     setBusy(true); setError('');
-    try { const r = await api<any>(`/public/vehicles/${token}/alerts`, { body: { category, message: message.trim() || null } }); setDone({ ref: r.reference, live: r.delivered_live, quiet: r.quiet_hours }); }
+    try { const r = await api<any>(`/public/vehicles/${token}/alerts`, { body: { category, message: message.trim() || null } }); setDone({ ref: r.reference, live: r.delivered_live, quiet: r.quiet_hours }); void qc.invalidateQueries({ queryKey: ['public', token] }); }
     catch (e) { setError(errMsg(e)); setFallback(e instanceof ApiError && e.extra?.fallback === 'message'); } finally { setBusy(false); }
   };
   return (
@@ -211,6 +215,10 @@ function UrgentSheet({ open, onClose, token, info, onFallback }: { open: boolean
           <div className="mx-auto grid h-24 w-24 place-items-center rounded-full bg-coral text-white shadow-[0_10px_28px_-8px_rgba(229,72,77,.7)]"><BellRing className="h-11 w-11" /></div>
           <h3 className="mt-6 font-display text-2xl font-bold">Pemilik sudah diberi tahu</h3>
           <p className="mt-2 text-muted">{done.live ? 'Pemilik sedang online — layar ponselnya menampilkan pemberitahuan penuh sekarang.' : done.quiet ? 'Pemilik sedang dalam jam tenang. Pesan dikirim lewat WhatsApp/Telegram/Email.' : 'Pemilik belum membuka aplikasinya. Pemberitahuan dikirim lewat WhatsApp/Telegram/Email.'}</p>
+          <p className={cx('mt-4 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold', st.data?.read ? 'bg-mint text-mint-deep' : 'bg-[#EEF3FA] text-muted')}>{st.data?.read ? <><Check className="h-4 w-4" />Pemilik sudah membaca notifikasi Anda</> : <><Loader2 className="h-4 w-4 animate-spin" />Menunggu pemilik membaca…</>}</p>
+          {info.calls.webrtc_enabled && info.calls.alerts_required > 0 && (need > 0
+            ? <p className="mt-4 text-sm text-muted">Kirim <b>{need}</b> notifikasi mendesak lagi untuk membuka panggilan internet ({info.calls.alerts_sent}/{info.calls.alerts_required}).</p>
+            : <Button className="mt-4" variant="light" block onClick={() => { onClose(); onCall(); }}><Phone className="h-4 w-4" />Panggil via Internet</Button>)}
           <p className="mt-4 font-mono text-sm font-bold text-muted">{done.ref}</p>
           <Button block size="lg" className="mt-6" onClick={onClose}>Selesai</Button>
         </div>

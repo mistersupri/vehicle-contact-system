@@ -238,6 +238,7 @@ test('WebRTC signaling: invite, accept, relay offer/answer/ice, riwayat, satu pa
   const v = (await owner.post('/vehicles', { ...vehicleBody, plate_number: 'C 1 CL' })).body.vehicle;
   const token = tokenOf(v.qr.public_url);
   const anon = new Client();
+  run("INSERT INTO system_settings(key,value) VALUES('alerts_before_call','0') ON CONFLICT(key) DO UPDATE SET value='0'"); // syarat notifikasi diuji di alerts.test
 
   // pemilik offline -> mode ONLINE menolak, menawarkan pesan
   const off = await anon.post('/public/calls', { vehicle_token: token, client_id: 'client-aaa-1' });

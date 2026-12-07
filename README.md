@@ -5,7 +5,7 @@ Hubungi pemilik kendaraan lewat **QR Code** — tanpa membuka nomor pribadi. Pen
 * **Web/PWA** (`apps/web`): React + Vite + TypeScript + Tailwind. Landing, halaman publik `/v/:token`, dashboard pemilik `/app`, panel admin `/admin`. Dapat dipasang (manifest + service worker).
 * **Android native** (`apps/android`): Kotlin + Compose, panggilan masuk layar penuh tanpa Firebase — lihat **[docs/ANDROID.md](docs/ANDROID.md)**.
 * **API** (`apps/api`): Node 22 + Fastify, REST `/api/v1`, signaling WebSocket `/api/v1/call-signaling`, worker notifikasi (outbox + retry).
-* **Notifikasi Mendesak:** selain panggilan, pengunjung dapat mengirim pemberitahuan **layar penuh bergaya panggilan tanpa audio/WebRTC** — tidak memakai Cloudflare TURN.
+* **Notifikasi Mendesak:** selain panggilan, pengunjung dapat mengirim pemberitahuan **layar penuh bergaya panggilan tanpa audio/WebRTC** — tidak memakai Cloudflare TURN. Panggilan internet baru terbuka setelah pengunjung mengirim **3 notifikasi mendesak**; pemilik cukup menekan "Sudah dibaca".
 * Desain (v1.2): hero gradien navy→biru, kartu putih membulat, Space Grotesk + Inter, navigasi bawah 5 tab — mengikuti set desain yang diberikan.
 
 ## Tampilan

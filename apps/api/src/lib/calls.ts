@@ -43,6 +43,16 @@ export function webrtcUnavailableReason(userId: string): string | null {
   return null;
 }
 
+/** Pengunjung (per sumber) harus mengirim N notifikasi mendesak dulu sebelum boleh menelepon. */
+export const ALERT_UNLOCK_WINDOW_MS = 60 * 60_000;
+export function alertGate(vehicle: { id: string; user_id: string }, ip: string) {
+  const s = settingsFor(vehicle.user_id);
+  // bila pemilik menonaktifkan notifikasi mendesak, syarat tidak mungkin dipenuhi → tidak diberlakukan
+  const required = s.allow_urgent_alerts ? getSetting('alerts_before_call') : 0;
+  const sent = get<{ c: number }>('SELECT COUNT(*) c FROM reports WHERE vehicle_id=? AND urgent=1 AND source_ip_hash=? AND created_at>?', vehicle.id, ip, new Date(Date.now() - ALERT_UNLOCK_WINDOW_MS).toISOString())!.c;
+  return { required, sent, unlocked: sent >= required };
+}
+
 export function logEvent(callId: string, type: string, meta: Record<string, unknown> = {}) {
   run('INSERT INTO call_events(id,call_id,event_type,metadata,created_at) VALUES (?,?,?,?,?)', uuid(), callId, type, JSON.stringify(meta), now());
 }

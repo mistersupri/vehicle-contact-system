@@ -30,7 +30,7 @@ function Overlays() {
   if (c.active) return <ActiveUi title="Penelepon Anonim" name={c.active.vehicle_name} plate={c.active.plate} status={c.active.state === 'connected' ? 'Terhubung' : 'Menyambung'} seconds={c.seconds} connected={c.active.state === 'connected'} muted={c.muted} onMute={c.toggleMute} onEnd={c.hangup} />;
   if (c.incoming) return <IncomingUi name={c.incoming.vehicle_name} plate={c.incoming.plate} seconds={ringSec} onAccept={() => void c.accept()} onReject={c.reject} />;
   if (c.alert) return <UrgentUi name={c.alert.vehicle_name} plate={c.alert.plate} label={c.alert.category_label} message={c.alert.message}
-    onDismiss={c.dismissAlert} onOpen={() => { const id = c.alert!.report_id; c.dismissAlert(); nav(`/app/reports/${id}`); }} />;
+    onConfirm={() => { const id = c.alert!.report_id; c.dismissAlert(); void api(`/reports/${id}/status`, { method: 'PATCH', body: { status: 'READ', note: 'Dikonfirmasi dari notifikasi mendesak' } }).catch(() => {}); }} onOpen={() => { const id = c.alert!.report_id; c.dismissAlert(); nav(`/app/reports/${id}`); }} />;
   if (c.notice) return <div role="status" className="fixed inset-x-4 top-4 z-[70] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-navy-900 px-5 py-3 text-sm font-semibold text-white shadow-float">{c.notice}<button onClick={c.dismissNotice} aria-label="Tutup" className="shrink-0 rounded-full bg-white/15 p-1"><X className="h-4 w-4" /></button></div>;
   return null;
 }
