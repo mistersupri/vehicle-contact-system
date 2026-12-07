@@ -179,4 +179,8 @@ class AlertTests {
         assertEquals("Mobil", (parseSignal("""{"type":"call:invite","call_id":"c","reference":"R","plate":"B 1","vehicle_name":"Mobil"}""") as SignalEvent.Invite).vehicleName)
         assertEquals("Menghalangi akses", Labels.category["ACCESS"]); assertEquals("Akses", Labels.categoryShort["ACCESS"])
     }
+    @Test fun `ringkasan dari server v1_1 (urgent boolean, aktivitas, notifikasi) tetap terdekode`() {
+        val body = """{"vehicles":{"total":1,"active":1},"reports":{"NEW":1,"READ":0,"IN_PROGRESS":0,"RESOLVED":0,"ARCHIVED":0},"reports_total":1,"reports_today":1,"calls":{"total":0,"missed":0,"seconds":0},"notifications":{"sent":0,"failed":0,"rate":null},"activity":[{"type":"alert","title":"t","subtitle":"s","at":"x"}],"recent_reports":[{"id":"r","reference":"VCS-1","vehicle_id":"v","plate_number":"B 1","vehicle_name":null,"urgent":true,"category":"ACCESS","message":"m","status":"NEW","reporter_name":null,"created_at":"t","updated_at":"t","resolved_at":null,"photo_count":0}],"reports_per_day":[]}"""
+        val sum = VcsJson.decodeFromString<Summary>(body); assertTrue(sum.recent_reports[0].urgent)
+    }
 }

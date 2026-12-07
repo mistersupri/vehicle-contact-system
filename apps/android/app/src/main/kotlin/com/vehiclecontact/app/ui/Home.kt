@@ -97,7 +97,7 @@ private fun Tabs(onReport: (String) -> Unit, onNotifications: () -> Unit) {
             NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
-                        selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, contentDescription = t.label) }, label = { Text(t.label, fontSize = 11.sp) },
+                        selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, contentDescription = t.label) }, label = { Text(t.label, fontSize = 10.sp, maxLines = 1, softWrap = false) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Brand, selectedTextColor = Brand, indicatorColor = BrandSoft,
                             unselectedIconColor = Muted, unselectedTextColor = Muted,

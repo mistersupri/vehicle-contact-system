@@ -41,7 +41,7 @@ val VcsJson = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInpu
     val category: String, val message: String, val status: String,
     val reporter_name: String? = null, val created_at: String, val updated_at: String = "",
     val resolved_at: String? = null, val photo_count: Int = 0,
-    val urgent: Int = 0, val vehicle_name: String? = null,
+    val urgent: Boolean = false, val vehicle_name: String? = null,
 )
 @Serializable data class ReportsResponse(val reports: List<Report>, val total: Int = 0)
 @Serializable data class Attachment(val id: String, val mime_type: String = "", val width: Int? = null, val height: Int? = null)
@@ -49,7 +49,7 @@ val VcsJson = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInpu
     val id: String, val reference: String, val plate_number: String, val category: String, val message: String, val status: String,
     val reporter_name: String? = null, val reporter_phone: String? = null, val created_at: String,
     val attachments: List<Attachment> = emptyList(), val source_blocked: Boolean = false,
-    val urgent: Int = 0, val vehicle_name: String? = null,
+    val urgent: Boolean = false, val vehicle_name: String? = null,
 )
 @Serializable data class ReportDetailResponse(val report: ReportDetail)
 @Serializable data class StatusChange(val status: String, val note: String? = null)
