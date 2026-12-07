@@ -60,7 +60,8 @@ fun VehiclesScreen() {
                         if (v.new_report_count > 0) Pill("${v.new_report_count} laporan baru", CoralSoft, CoralDeep) else Pill("${v.report_count} laporan", Color(0x14101011), Ink)
                         if (v.qr == null) { Spacer(Modifier.height(4.dp)); Pill("QR dicabut", Amber, AmberDeep) }
                         Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SmallButton("QR Code", { qrFor = v.id }, dark = true)
                             SmallButton("Ubah", { editing = v })
                             if (v.status != "SUSPENDED") SmallButton(if (v.status == "ACTIVE") "Nonaktifkan" else "Aktifkan", {

@@ -31,8 +31,8 @@ fun CallsScreen() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenTitle("Panggilan dari pemindai QR", "Panggilan") }
-        item {
-            Panel(color = if (conn == Conn.ONLINE) Mint else Color.White, modifier = Modifier.fillMaxWidth()) {
+        if (conn != Conn.ONLINE) item {
+            Panel(color = Color.White, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(when (conn) { Conn.ONLINE -> "Anda online — siap menerima panggilan"; Conn.CONNECTING -> "Menyambungkan…"; Conn.OFFLINE -> "Anda sedang offline" }, fontWeight = FontWeight.Bold)
                     Text(if (conn == Conn.ONLINE) "Panggilan berdering layar penuh walau aplikasi ditutup, selama notifikasi \"Siap menerima panggilan\" aktif."

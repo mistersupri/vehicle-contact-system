@@ -78,7 +78,7 @@ fun ReportDetailScreen(id: String) {
         loader.Content { r ->
             Box(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(HeroBrush)) {
                 Column(Modifier.padding(20.dp)) {
-                    Row { StatusPill(r.status, Labels.reportStatus[r.status] ?: r.status); Spacer(Modifier.weight(1f)); Text(r.reference, color = Color.White.copy(alpha = .5f), fontSize = 11.sp) }
+                    Row { StatusPill(r.status, if (r.urgent) (if (r.status == "NEW") "Baru" else "Sudah dibaca") else (Labels.reportStatus[r.status] ?: r.status)); Spacer(Modifier.weight(1f)); Text(r.reference, color = Color.White.copy(alpha = .5f), fontSize = 11.sp) }
                     Spacer(Modifier.height(12.dp))
                     Text(Labels.category[r.category] ?: r.category, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(10.dp)); PlateBadge(r.plate_number)
@@ -109,7 +109,9 @@ fun ReportDetailScreen(id: String) {
                     Text(r.reporter_phone ?: "Nomor tidak dicantumkan", color = Muted)
                 }
             }
-            if (r.status != "ARCHIVED") Panel(color = Mint, modifier = Modifier.fillMaxWidth()) {
+            if (r.urgent) {
+                if (r.status == "NEW") SmallButton("Tandai sudah dibaca", { setStatus("READ") }, dark = true, enabled = !busy)
+            } else if (r.status != "ARCHIVED") Panel(color = Mint, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Tindak lanjut", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Spacer(Modifier.height(8.dp))

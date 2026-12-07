@@ -55,7 +55,7 @@ fun rememberReadiness(): State<Readiness> {
 fun ReadinessCard(alwaysShow: Boolean = false) {
     val ctx = LocalContext.current
     val r by rememberReadiness()
-    if (r.allOk && !alwaysShow) return
+    if (r.allOk) return
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 

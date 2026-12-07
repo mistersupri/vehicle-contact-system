@@ -63,7 +63,8 @@ fun SettingsScreen() {
                     Text("Pengaturan panggilan", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     SwitchRow("Panggilan internet (WebRTC)", "Izinkan pemindai QR menelepon Anda lewat browser.", f.webrtc_enabled) { form = f.copy(webrtc_enabled = it) }
                     Text("Ketersediaan", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) { AVAIL.forEach { (code, label) ->
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { AVAIL.forEach { (code, label) ->
                         FilterChip(selected = f.call_availability == code, onClick = { form = f.copy(call_availability = code) }, label = { Text(label) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Brand, selectedLabelColor = Color.White))
                     } }
                     SwitchRow("Notifikasi mendesak", "Pengunjung dapat mengirim pemberitahuan layar penuh tanpa panggilan (tidak memakai TURN).", f.allow_urgent_alerts) { form = f.copy(allow_urgent_alerts = it) }
