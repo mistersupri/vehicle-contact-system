@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import QRCode from 'qrcode';
+import { renderSticker } from '../lib/sticker.ts';
 import { z } from 'zod';
 import { all, audit, get, now, run, tx } from '../db.ts';
 import { config } from '../config.ts';
@@ -113,6 +114,7 @@ export default async function vehicleRoutes(app: FastifyInstance) {
     const filename = `qr-${v.plate_number.replace(/[^A-Z0-9]/g, '')}`;
     const disposition = q.download ? `attachment; filename="${filename}.${q.format === 'svg' ? 'svg' : 'png'}"` : 'inline';
     reply.header('cache-control', 'private, no-store').header('content-disposition', disposition);
+    if (q.format === 'sticker') { reply.header('content-disposition', q.download ? `attachment; filename="stiker-${filename.slice(3)}.png"` : 'inline'); return reply.type('image/png').send(await renderSticker(url)); }
     if (q.format === 'svg') return reply.type('image/svg+xml').send(await QRCode.toString(url, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' }));
     return reply.type('image/png').send(await QRCode.toBuffer(url, { margin: 2, width: 1024, errorCorrectionLevel: 'M' }));
   });

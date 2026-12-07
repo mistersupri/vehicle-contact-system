@@ -26,7 +26,7 @@ export default function VehicleDetail() {
   if (q.error || !q.data) return <div className="p-4"><ErrorNote>{errMsg(q.error)}</ErrorNote></div>;
   const v = q.data.vehicle; const active = v.status === 'ACTIVE';
   const share = async () => { if (!v.qr) return; try { if (navigator.share) await navigator.share({ title: `QR ${v.plate_number}`, url: v.qr.public_url }); else { await navigator.clipboard.writeText(v.qr.public_url); setCopied(true); setTimeout(() => setCopied(false), 1500); } } catch { /* dibatalkan */ } };
-  const src = `/api/v1/vehicles/${v.id}/qr?format=svg&v=${ver}-${v.qr?.id ?? 'none'}`;
+  const src = `/api/v1/vehicles/${v.id}/qr?format=sticker&v=${ver}-${v.qr?.id ?? 'none'}`;
   const info = [{ i: Car, l: 'Jenis', x: v.vehicle_type }, { i: Tag, l: 'Merek', x: [v.brand, v.model].filter(Boolean).join(' ') || '—' }, { i: Palette, l: 'Warna', x: v.color || '—' }];
 
   return (
@@ -43,11 +43,11 @@ export default function VehicleDetail() {
         <section className="card p-5">
           <h2 className="text-center font-display text-lg font-bold">QR Code</h2>
           {v.qr ? <>
-            <div className="print-area"><div className="mx-auto mt-4 w-full max-w-[280px] rounded-3xl border border-line bg-[#F7F9FC] p-5 text-center">
-              <img src={src} alt={`QR Code untuk ${v.plate_number}`} className="mx-auto aspect-square w-full" />
-              <p className="mt-2 truncate text-xs text-muted">{v.qr.public_url.replace(/^https?:\/\//, '')}</p><Plate value={v.plate_number} className="mt-2" /></div></div>
+            <div className="print-area"><div className="mx-auto mt-4 w-full max-w-[420px]">
+              <img src={src} alt={`Stiker QR untuk ${v.plate_number}`} className="w-full rounded-2xl shadow-lg print:shadow-none" />
+              <p className="mt-2 truncate text-center text-xs text-muted print:hidden">{v.qr.public_url.replace(/^https?:\/\//, '')}</p><div className="mt-2 flex justify-center print:hidden"><Plate value={v.plate_number} /></div></div></div>
             <div className="mt-4 grid grid-cols-3 gap-2.5">
-              <a href={`/api/v1/vehicles/${v.id}/qr?format=png&download=1`} className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-brand-deep text-sm font-bold text-white"><Download className="h-4 w-4" />PNG</a>
+              <a href={`/api/v1/vehicles/${v.id}/qr?format=sticker&download=1`} className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-brand-deep text-sm font-bold text-white"><Download className="h-4 w-4" />Stiker</a>
               <a href={`/api/v1/vehicles/${v.id}/qr?format=svg&download=1`} className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-line bg-white text-sm font-bold"><FileImage className="h-4 w-4 text-muted" />SVG</a>
               <button onClick={share} className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-line bg-white text-sm font-bold">{copied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4 text-muted" />}{copied ? 'Disalin' : 'Bagikan'}</button></div>
             <div className="mt-2.5 flex gap-2.5"><Button variant="ghost" size="sm" className="flex-1" onClick={() => window.print()}><Printer className="h-4 w-4" />Cetak stiker</Button>

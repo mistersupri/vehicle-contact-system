@@ -146,3 +146,12 @@ test('QR berisi /q/<token>; pindai → 302 ke URL dinamis /s/<id acak> yang beru
   await o.post(`/vehicles/${v.id}/qr/revoke`, {});
   assert.equal((await new Client().get(`/public/vehicles/${c.loc.slice(3)}`)).body.active, false);
 });
+
+test('stiker cetak: PNG templat dengan QR kendaraan', async () => {
+  const o = await owner('stk@example.com');
+  const v = (await o.post('/vehicles', { ...car, plate_number: 'B 4 STK' })).body.vehicle;
+  const r = await fetch(`${base}/api/v1/vehicles/${v.id}/qr?format=sticker`, { headers: { cookie: o.cookie, 'x-requested-with': 'vcs' } });
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png');
+  const b = Buffer.from(await r.arrayBuffer()); assert.equal(b.subarray(1, 4).toString(), 'PNG');
+  const m = await (await import('sharp')).default(b).metadata(); assert.deepEqual([m.width, m.height], [1536, 1024]);
+});
