@@ -109,6 +109,7 @@ class ApiClient(var baseUrl: String, val http: OkHttpClient, val json: kotlinx.s
     suspend fun report(id: String): ReportDetail = get<ReportDetailResponse>("/reports/$id").report
     suspend fun reportHistory(id: String): List<HistoryItem> = get<HistoryResponse>("/reports/$id/history").history
     suspend fun setReportStatus(id: String, status: String, note: String? = null) { send<JsonObject, StatusChange>("PATCH", "/reports/$id/status", StatusChange(status, note)) }
+    suspend fun blockSource(id: String) { send<Ok>("POST", "/reports/$id/block-source") }
     suspend fun attachment(id: String, thumb: Boolean = false): ByteArray = bytes("/attachments/$id${if (thumb) "?thumb=1" else ""}")
 
     suspend fun calls(missedOnly: Boolean = false): List<CallRow> = get<CallsResponse>(if (missedOnly) "/calls/missed?limit=50" else "/calls/history?limit=50").calls

@@ -146,6 +146,7 @@ function addColumn(table: string, column: string, ddl: string) {
 }
 addColumn('vehicles', 'name', 'TEXT');                                          // nama kendaraan (mis. "Mobil Harian"), privat untuk pemilik
 addColumn('reports', 'urgent', 'INTEGER NOT NULL DEFAULT 0');                    // 1 = notifikasi mendesak (alert layar penuh)
+addColumn('reports', 'visitor_hash', 'TEXT');
 addColumn('call_settings', 'allow_urgent_alerts', 'INTEGER NOT NULL DEFAULT 1');
 
 // Kategori bawaan (PRD 5.4)
@@ -172,6 +173,8 @@ export const DEFAULT_SETTINGS = {
   report_rate_window_minutes: 10,
   call_cooldown_seconds: 30,
   alert_cooldown_seconds: 30, // jeda antar notifikasi mendesak per kendaraan
+  alerts_daily_limit: 10, // maks. notifikasi mendesak per kendaraan per 24 jam
+  abuse_freeze_threshold: 5, // QR dibekukan otomatis bila dilaporkan penyalahgunaan oleh N sumber berbeda dalam 24 jam
   alerts_before_call: 3, // notifikasi mendesak yang harus dikirim pengunjung sebelum boleh menelepon (0 = langsung)
   pstn_daily_limit_per_vehicle: 5,
   pstn_allowed_prefixes: '+62',

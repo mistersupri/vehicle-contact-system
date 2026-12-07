@@ -9,6 +9,8 @@ export function enqueue(eventType: string, payload: Record<string, unknown>) {
   run('INSERT INTO outbox(id,event_type,payload,created_at) VALUES (?,?,?,?)', uuid(), eventType, JSON.stringify(payload), now());
 }
 
+/** Pesan pengunjung tidak tepercaya: sembunyikan tautan agar tidak dipakai untuk phishing lewat WhatsApp/Telegram/Email. */
+export const stripLinks = (t: string) => t.replace(/\b(?:https?:\/\/|www\.)\S+/gi, '[tautan disembunyikan]').replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|id|co|io|me|ly|xyz|link|top|app|info|site|online|cc|tk)\b\S*/gi, '[tautan disembunyikan]');
 const CATEGORY: Record<string, string> = {};
 export function composeText(kind: string, p: any): string {
   if (kind === 'report.created') {
@@ -16,7 +18,7 @@ export function composeText(kind: string, p: any): string {
       p.urgent ? '🚨 NOTIFIKASI MENDESAK — seseorang meminta Anda segera ke kendaraan' : '🚗 Laporan baru untuk kendaraan Anda',
       `Kendaraan: ${p.vehicle_name ? `${p.vehicle_name} · ` : ''}${p.plate}`,
       `Kategori: ${p.category_label}`,
-      `Pesan: ${p.message.length > 300 ? p.message.slice(0, 300) + '…' : p.message}`,
+      `Pesan pengunjung: ${((m: string) => (m.length > 300 ? m.slice(0, 300) + '…' : m))(stripLinks(p.message))}`,
       `Waktu: ${new Date(p.at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' })} WIB`,
       `Referensi: ${p.reference}`,
       `Detail (perlu login): ${config.appUrl}/app/reports/${p.report_id}`,
@@ -25,6 +27,7 @@ export function composeText(kind: string, p: any): string {
   if (kind === 'call.missed') {
     return `📞 Panggilan tak terjawab untuk ${p.plate ?? 'kendaraan Anda'}\nBuka dashboard: ${config.appUrl}/app/calls`;
   }
+  if (kind === 'vehicle.frozen') return `🛡️ QR kendaraan ${p.plate} dinonaktifkan otomatis karena banyak laporan penyalahgunaan dalam 24 jam. Aktifkan kembali dari aplikasi bila sudah aman.`;
   if (kind === 'test') return '✅ Tes notifikasi Vehicle Contact System berhasil.';
   return String(p.text ?? '');
 }

@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { all, get, getSetting, now, run, tx } from '../db.ts';
+import { all, audit, get, getSetting, now, run, tx } from '../db.ts';
+import { enqueue } from '../lib/notify.ts';
 import { LIMITS } from '../config.ts';
-import { AppError, ipHash, notFound, parse } from '../lib/http.ts';
+import { AppError, ipHash, notFound, parse, visitorHash } from '../lib/http.ts';
+import { requireHuman, turnstileEnabled } from '../lib/turnstile.ts';
+import { config } from '../config.ts';
 import { decrypt, encrypt, hmac, publicReference, uuid } from '../lib/security.ts';
 import { processImage } from '../lib/storage.ts';
-import { enqueue } from '../lib/notify.ts';
 import { createWebrtcCall, callerToken, settingsFor, webrtcUnavailableReason, logEvent, inQuietHours, alertGate } from '../lib/calls.ts';
 import { isOwnerOnline, sendToOwner } from '../lib/hub.ts';
 import { getIceServers } from '../lib/ice.ts';
@@ -21,12 +23,22 @@ export function resolveToken(token: string) {
   const active = !row.revoked_at && row.status === 'ACTIVE' && !row.deleted_at && owner?.status === 'ACTIVE';
   return { vehicle: row, active };
 }
-function requireActive(token: string, ip: string) {
+function requireActive(token: string, ip: string, vid = '') {
   const r = resolveToken(token);
   if (!r.active) throw new AppError(410, 'QR_INACTIVE', 'QR atau kendaraan ini tidak aktif');
-  if (get('SELECT 1 FROM blocked_sources WHERE user_id=? AND source_hash=?', r.vehicle.user_id, ip))
+  if (get('SELECT 1 FROM blocked_sources WHERE user_id=? AND source_hash IN (?,?)', r.vehicle.user_id, ip, vid))
     throw new AppError(403, 'SOURCE_BLOCKED', 'Anda tidak dapat menghubungi pemilik kendaraan ini');
   return r.vehicle;
+}
+/** QR dibekukan otomatis bila dilaporkan penyalahgunaan oleh N sumber BERBEDA dalam 24 jam; pemilik diberi tahu. */
+function autoFreeze(vehicleId: string) {
+  const n = get<any>("SELECT COUNT(DISTINCT source_hash) c FROM abuse_events WHERE vehicle_id=? AND event_type='abuse.reported' AND created_at>?", vehicleId, new Date(Date.now() - 86400_000).toISOString()).c;
+  if (n < getSetting('abuse_freeze_threshold')) return;
+  const v = get<any>("SELECT id,user_id,plate_number FROM vehicles WHERE id=? AND status='ACTIVE'", vehicleId);
+  if (!v) return;
+  run("UPDATE vehicles SET status='INACTIVE', updated_at=? WHERE id=?", now(), v.id);
+  audit(null, 'vehicle.auto_frozen', 'vehicle', v.id, { sources: n });
+  enqueue('vehicle.frozen', { owner_id: v.user_id, plate: v.plate_number });
 }
 function abuse(vehicleId: string | null, type: string, source: string, details: object = {}) {
   run('INSERT INTO abuse_events(id,vehicle_id,event_type,source_hash,details,created_at) VALUES (?,?,?,?,?,?)', uuid(), vehicleId, type, source, JSON.stringify(details), now());
@@ -41,11 +53,11 @@ function enforceReportLimits(v: any, ip: string, urgent = false) {
     throw new AppError(429, 'RATE_LIMITED', `Terlalu banyak laporan untuk kendaraan ini. Coba lagi dalam ${windowMin} menit.`);
   }
   if (urgent) return; // notifikasi mendesak punya cooldown sendiri (alert_cooldown_seconds)
-  const sameSource = get<any>('SELECT COUNT(*) c FROM reports WHERE vehicle_id=? AND source_ip_hash=? AND created_at>?', v.id, ip, new Date(Date.now() - 60_000).toISOString());
+  const sameSource = get<any>('SELECT COUNT(*) c FROM reports WHERE vehicle_id=? AND source_ip_hash=? AND urgent=0 AND created_at>?', v.id, ip, new Date(Date.now() - 60_000).toISOString());
   if (sameSource.c >= 2) { abuse(v.id, 'report.source_cooldown', ip); throw new AppError(429, 'RATE_LIMITED', 'Mohon tunggu sebentar sebelum mengirim laporan lagi'); }
 }
 
-interface NewReport { v: any; cat: { code: string; label: string }; message: string; name: string | null; phone: string | null; ip: string; attachmentIds: string[]; urgent: boolean }
+interface NewReport { v: any; cat: { code: string; label: string }; message: string; name: string | null; phone: string | null; ip: string; vid: string; attachmentIds: string[]; urgent: boolean }
 /** Simpan laporan + riwayat + event outbox dalam SATU transaksi (laporan tidak pernah tanpa event notifikasi). */
 function insertReport(n: NewReport) {
   const id = uuid(), reference = publicReference('VCS');
@@ -53,8 +65,8 @@ function insertReport(n: NewReport) {
     for (const aid of n.attachmentIds) {
       if (!get('SELECT 1 FROM report_attachments WHERE id=? AND vehicle_id=? AND report_id IS NULL', aid, n.v.id)) throw new AppError(400, 'INVALID_ATTACHMENT', 'Lampiran tidak valid atau sudah dipakai');
     }
-    run(`INSERT INTO reports(id,public_reference,vehicle_id,category,message,status,reporter_name,reporter_phone_encrypted,source_ip_hash,urgent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-      id, reference, n.v.id, n.cat.code, n.message, 'NEW', n.name, n.phone ? encrypt(n.phone) : null, n.ip, n.urgent ? 1 : 0, now(), now());
+    run(`INSERT INTO reports(id,public_reference,vehicle_id,category,message,status,reporter_name,reporter_phone_encrypted,source_ip_hash,visitor_hash,urgent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, reference, n.v.id, n.cat.code, n.message, 'NEW', n.name, n.phone ? encrypt(n.phone) : null, n.ip, n.vid, n.urgent ? 1 : 0, now(), now());
     run('INSERT INTO report_status_histories(id,report_id,old_status,new_status,changed_by_user_id,note,created_at) VALUES (?,?,?,?,?,?,?)', uuid(), id, null, 'NEW', null, n.urgent ? 'Notifikasi mendesak' : 'Laporan dibuat', now());
     for (const aid of n.attachmentIds) run('UPDATE report_attachments SET report_id=? WHERE id=?', id, aid);
     enqueue('report.created', { report_id: id, owner_id: n.v.user_id, reference, plate: n.v.plate_number, vehicle_name: n.v.name ?? null, category_label: n.cat.label, message: n.message, urgent: n.urgent, at: now() });
@@ -80,7 +92,7 @@ export default async function publicRoutes(app: FastifyInstance) {
     reply.header('cache-control', 'no-store').header('x-robots-tag', 'noindex, nofollow');
     if (!active) return { active: false, plate_masked: vehicle.plate_number.replace(/.(?=.{3})/g, '•') };
     const s = settingsFor(vehicle.user_id);
-    const gate = alertGate(vehicle, ipHash(req));
+    const gate = alertGate(vehicle, ipHash(req), visitorHash(req, reply));
     const cats = all('SELECT code,label,description FROM report_categories WHERE active=1 ORDER BY sort');
     return {
       active: true,
@@ -97,13 +109,14 @@ export default async function publicRoutes(app: FastifyInstance) {
         alerts_sent: Math.min(gate.sent, gate.required),
         webrtc_locked: !gate.unlocked,
       },
+      captcha: turnstileEnabled() ? { site_key: config.turnstileSiteKey } : null,
     };
   });
 
   // Upload foto: validasi isi file, hapus EXIF, simpan di storage privat
-  app.post('/public/vehicles/:token/uploads', publicLimit(20, '10 minutes'), async (req) => {
-    const ip = ipHash(req);
-    const v = requireActive((req.params as any).token, ip);
+  app.post('/public/vehicles/:token/uploads', publicLimit(20, '10 minutes'), async (req, reply) => {
+    const ip = ipHash(req), vid = visitorHash(req, reply);
+    const v = requireActive((req.params as any).token, ip, vid);
     const file = await req.file({ limits: { fileSize: LIMITS.photoBytesMax, files: 1 } });
     if (!file) throw new AppError(400, 'NO_FILE', 'Foto tidak ditemukan');
     const buf = await file.toBuffer();
@@ -118,14 +131,15 @@ export default async function publicRoutes(app: FastifyInstance) {
   });
 
   app.post('/public/vehicles/:token/reports', publicLimit(10, '10 minutes'), async (req, reply) => {
-    const ip = ipHash(req);
-    const v = requireActive((req.params as any).token, ip);
+    const ip = ipHash(req), vid = visitorHash(req, reply);
+    const v = requireActive((req.params as any).token, ip, vid);
     const b = parse(reportSchema, req.body);
+    await requireHuman((req.body as any)?.turnstile_token, req.ip);
     const cat = get<any>('SELECT code,label FROM report_categories WHERE code=? AND active=1', b.category);
     if (!cat) throw new AppError(400, 'VALIDATION_ERROR', 'Kategori tidak valid', { fields: { category: 'Kategori tidak valid' } });
 
     enforceReportLimits(v, ip);
-    const { reference } = insertReport({ v, cat, message: b.message, name: b.reporter_name, phone: b.reporter_phone, ip, attachmentIds: b.attachment_ids, urgent: false });
+    const { reference } = insertReport({ v, cat, message: b.message, name: b.reporter_name, phone: b.reporter_phone, ip, vid, attachmentIds: b.attachment_ids, urgent: false });
     return reply.status(201).send({ reference, status: PUBLIC_STATUS.NEW });
   });
 
@@ -138,12 +152,26 @@ export default async function publicRoutes(app: FastifyInstance) {
     message: z.string().trim().max(300, 'Pesan maksimal 300 karakter').optional().nullable().transform((x) => x || null),
   });
   app.post('/public/vehicles/:token/alerts', publicLimit(3, '10 minutes'), async (req, reply) => {
-    const ip = ipHash(req);
-    const v = requireActive((req.params as any).token, ip);
+    const ip = ipHash(req), vid = visitorHash(req, reply);
+    const v = requireActive((req.params as any).token, ip, vid);
     const b = parse(alertSchema, req.body);
+    await requireHuman((req.body as any)?.turnstile_token, req.ip);
     const s = settingsFor(v.user_id);
     if (!s.allow_urgent_alerts) throw new AppError(409, 'ALERTS_DISABLED', 'Pemilik tidak menerima notifikasi mendesak', { fallback: 'message' });
     const cooldown = getSetting('alert_cooldown_seconds');
+    // Batas harian per kendaraan: setelah penuh hanya laporan biasa (tidak membunyikan ponsel pemilik)
+    const daily = get<any>('SELECT COUNT(*) c FROM reports WHERE vehicle_id=? AND urgent=1 AND created_at>?', v.id, new Date(Date.now() - 86400_000).toISOString()).c;
+    if (daily >= getSetting('alerts_daily_limit')) {
+      abuse(v.id, 'alert.daily_limit', ip);
+      throw new AppError(429, 'DAILY_LIMIT', 'Batas notifikasi mendesak hari ini sudah tercapai. Kirim laporan biasa — pemilik tetap akan diberi tahu.', { fallback: 'message' });
+    }
+    // Jeda makin panjang untuk sumber yang sama (x2 setiap notifikasi, maks. x8)
+    const mine = get<any>('SELECT COUNT(*) c, MAX(created_at) last FROM reports WHERE vehicle_id=? AND urgent=1 AND (source_ip_hash=? OR visitor_hash=?) AND created_at>?', v.id, ip, vid, new Date(Date.now() - 3600_000).toISOString());
+    const need = cooldown * 2 ** Math.min(mine.c, 3);
+    if (mine.last && Date.now() - Date.parse(mine.last) < need * 1000) {
+      abuse(v.id, 'alert.cooldown', ip);
+      throw new AppError(429, 'COOLDOWN', `Tunggu ${Math.ceil((need * 1000 - (Date.now() - Date.parse(mine.last))) / 1000)} detik sebelum mengirim notifikasi mendesak lagi.`);
+    }
     if (get('SELECT 1 FROM reports WHERE vehicle_id=? AND urgent=1 AND created_at>?', v.id, new Date(Date.now() - cooldown * 1000).toISOString())) {
       abuse(v.id, 'alert.cooldown', ip);
       throw new AppError(429, 'COOLDOWN', `Notifikasi mendesak baru saja dikirim. Tunggu ${cooldown} detik sebelum mencoba lagi.`);
@@ -151,7 +179,7 @@ export default async function publicRoutes(app: FastifyInstance) {
     enforceReportLimits(v, ip, true);
     const cat = get<any>('SELECT code,label FROM report_categories WHERE code=? AND active=1', b.category ?? 'OTHER') ?? get<any>("SELECT code,label FROM report_categories WHERE code='OTHER'");
     const message = b.message ?? 'Notifikasi mendesak: seseorang meminta pemilik segera datang ke kendaraan.';
-    const { id, reference } = insertReport({ v, cat, message, name: null, phone: null, ip, attachmentIds: [], urgent: true });
+    const { id, reference } = insertReport({ v, cat, message, name: null, phone: null, ip, vid, attachmentIds: [], urgent: true });
 
     // Layar penuh hanya di luar jam tenang; di luar itu tetap tercatat dan dikirim ke kanal notifikasi
     const live = !inQuietHours(s.quiet_hours);
@@ -162,10 +190,10 @@ export default async function publicRoutes(app: FastifyInstance) {
 
   // Status notifikasi mendesak terakhir dari sumber ini: apakah pemilik sudah mengonfirmasi membaca
   app.get('/public/vehicles/:token/alerts/status', publicLimit(60), async (req, reply) => {
-    const ip = ipHash(req);
+    const ip = ipHash(req), vid = visitorHash(req, reply);
     const { vehicle } = resolveToken((req.params as any).token);
     reply.header('cache-control', 'no-store');
-    const r = get<any>('SELECT public_reference ref, status FROM reports WHERE vehicle_id=? AND urgent=1 AND source_ip_hash=? ORDER BY created_at DESC LIMIT 1', vehicle.id, ip);
+    const r = get<any>('SELECT public_reference ref, status FROM reports WHERE vehicle_id=? AND urgent=1 AND (source_ip_hash=? OR visitor_hash=?) ORDER BY created_at DESC LIMIT 1', vehicle.id, ip, vid);
     return r ? { reference: r.ref, read: r.status !== 'NEW' } : { reference: null, read: false };
   });
 
@@ -175,6 +203,7 @@ export default async function publicRoutes(app: FastifyInstance) {
     let vehicleId: string | null = null;
     if (b.vehicle_token) { try { vehicleId = resolveToken(b.vehicle_token).vehicle.id; } catch { /* token tak dikenal: tetap catat */ } }
     abuse(vehicleId, 'abuse.reported', ipHash(req), { message: b.message });
+    if (vehicleId) autoFreeze(vehicleId);
     return reply.status(201).send({ ok: true });
   });
 
@@ -186,12 +215,13 @@ export default async function publicRoutes(app: FastifyInstance) {
 
   // ---- Panggilan WebRTC ----
   app.post('/public/calls', publicLimit(6, '10 minutes'), async (req, reply) => {
-    const ip = ipHash(req);
+    const ip = ipHash(req), vid = visitorHash(req, reply);
     const body = parse(z.object({ vehicle_token: z.string().min(10).max(200), client_id: z.string().min(8).max(100).optional() }), req.body);
-    const v = requireActive(body.vehicle_token, ip);
+    const v = requireActive(body.vehicle_token, ip, vid);
+    await requireHuman((req.body as any)?.turnstile_token, req.ip);
     const s = settingsFor(v.user_id);
     if (!s.allow_anonymous_webrtc) throw new AppError(403, 'ANONYMOUS_DISABLED', 'Pemilik tidak menerima panggilan anonim');
-    const gate = alertGate(v, ip);
+    const gate = alertGate(v, ip, vid);
     if (!gate.unlocked) throw new AppError(403, 'ALERTS_REQUIRED', `Kirim ${gate.required - gate.sent} notifikasi mendesak lagi sebelum menelepon`, { fallback: 'message' });
     const call = createWebrtcCall(v, `${ip}:${body.client_id ?? ''}`);
     return reply.status(201).send({

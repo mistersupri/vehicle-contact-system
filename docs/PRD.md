@@ -73,6 +73,14 @@ Pengunjung memilih *Notifikasi Mendesak* → (opsional) kategori + pesan ≤300 
 ### 5.4b Gerbang panggilan: notifikasi dulu, baru telepon
 Pengunjung **tidak bisa langsung menelepon**. Panggilan internet terkunci sampai sumber yang sama (hash IP, jendela 60 menit) mengirim **`alerts_before_call` notifikasi mendesak** (default **3**, 0 = langsung; pengaturan admin). Halaman publik menampilkan kemajuan (mis. "1/3"); `POST /public/calls` ditolak `403 ALERTS_REQUIRED` selama belum terpenuhi. Bila pemilik mematikan notifikasi mendesak, syarat tidak diberlakukan. Antar notifikasi berlaku jeda `alert_cooldown_seconds` (default 30 dtk). Pemilik cukup menekan **"Sudah dibaca"** pada layar penuh (status laporan → `READ`); pengunjung melihat "Pemilik sudah membaca" lewat `GET /public/vehicles/:token/alerts/status`.
 
+### 5.4c Perlindungan dari pengguna iseng
+- **Turnstile** (opsional via `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY`): token diverifikasi server untuk laporan, notifikasi mendesak, dan panggilan (`CAPTCHA_REQUIRED`/`CAPTCHA_FAILED`).
+- **Penanda sumber ganda:** hash IP + cookie perangkat `vcs_vid` (httpOnly). Penghitung gerbang panggilan, status "dibaca", dan blokir memakai keduanya sehingga pengguna di IP bersama tidak ikut terblokir dan ganti IP tidak cukup untuk lolos.
+- **Batas notifikasi mendesak:** maks. `alerts_daily_limit` (default 10) per kendaraan per 24 jam — setelahnya hanya laporan biasa (`DAILY_LIMIT`); jeda per sumber berlipat dua setiap notifikasi (×1…×8 dari `alert_cooldown_seconds`).
+- **Blokir pengirim** satu ketukan dari layar notifikasi mendesak (web & Android): memblokir IP + perangkat dan mengarsipkan laporan.
+- **Tautan disembunyikan** pada teks yang diteruskan ke WhatsApp/Telegram/Email (anti-phishing); isi asli tetap terlihat di dashboard sebagai teks biasa.
+- **QR beku otomatis:** bila ≥ `abuse_freeze_threshold` (default 5) **sumber berbeda** melaporkan penyalahgunaan sebuah kendaraan dalam 24 jam, kendaraan dinonaktifkan dan pemilik diberi tahu; pemilik dapat mengaktifkannya kembali. Pemilik juga dapat menonaktifkan kendaraan kapan saja (mode senyap).
+
 ### 5.5 Fallback panggilan
 Tidak dijawab, ditolak, sibuk, pemilik offline/jam tenang, koneksi gagal, izin mikrofon ditolak → UI menawarkan **Kirim pesan**. Tidak pernah beralih ke PSTN otomatis.
 

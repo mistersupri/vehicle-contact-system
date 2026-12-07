@@ -45,11 +45,11 @@ export function webrtcUnavailableReason(userId: string): string | null {
 
 /** Pengunjung (per sumber) harus mengirim N notifikasi mendesak dulu sebelum boleh menelepon. */
 export const ALERT_UNLOCK_WINDOW_MS = 60 * 60_000;
-export function alertGate(vehicle: { id: string; user_id: string }, ip: string) {
+export function alertGate(vehicle: { id: string; user_id: string }, ip: string, vid = '') {
   const s = settingsFor(vehicle.user_id);
   // bila pemilik menonaktifkan notifikasi mendesak, syarat tidak mungkin dipenuhi → tidak diberlakukan
   const required = s.allow_urgent_alerts ? getSetting('alerts_before_call') : 0;
-  const sent = get<{ c: number }>('SELECT COUNT(*) c FROM reports WHERE vehicle_id=? AND urgent=1 AND source_ip_hash=? AND created_at>?', vehicle.id, ip, new Date(Date.now() - ALERT_UNLOCK_WINDOW_MS).toISOString())!.c;
+  const sent = get<{ c: number }>('SELECT COUNT(*) c FROM reports WHERE vehicle_id=? AND urgent=1 AND (source_ip_hash=? OR visitor_hash=?) AND created_at>?', vehicle.id, ip, vid, new Date(Date.now() - ALERT_UNLOCK_WINDOW_MS).toISOString())!.c;
   return { required, sent, unlocked: sent >= required };
 }
 

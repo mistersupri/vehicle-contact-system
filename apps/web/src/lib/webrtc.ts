@@ -28,7 +28,7 @@ export function useSeconds(running: boolean) {
 }
 
 /** Sisi penelepon (pengunjung, tanpa login). Hanya signaling lewat WS; audio langsung via WebRTC. */
-export function useCaller(vehicleToken: string) {
+export function useCaller(vehicleToken: string, captcha?: string | null) {
   const [state, setState] = useState<CallUiState>('idle');
   const [result, setResult] = useState<CallResult | null>(null);
   const [muted, setMuted] = useState(false);
@@ -57,7 +57,7 @@ export function useCaller(vehicleToken: string) {
     catch { return finish({ kind: 'mic_denied', message: 'Izin mikrofon ditolak. Aktifkan izin mikrofon di pengaturan browser, atau kirim pesan.' }); }
 
     let info: any;
-    try { info = await api('/public/calls', { body: { vehicle_token: vehicleToken, client_id: clientId() } }); }
+    try { info = await api('/public/calls', { body: { vehicle_token: vehicleToken, client_id: clientId(), turnstile_token: captcha ?? undefined } }); }
     catch (e) {
       const err = e as ApiError; const code = err.code;
       if (code === 'BUSY') return finish({ kind: 'busy', message: 'Pemilik sedang menerima panggilan lain.' });

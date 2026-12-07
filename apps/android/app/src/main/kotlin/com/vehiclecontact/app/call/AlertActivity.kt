@@ -63,6 +63,12 @@ class AlertActivity : ComponentActivity() {
                         CoroutineScope(Dispatchers.IO).launch { runCatching { vecs.api.setReportStatus(id, "READ", "Dikonfirmasi dari notifikasi mendesak") } }
                         close()
                     }
+                    val block = {
+                        // Pengirim iseng/spam: blokir IP + perangkatnya, lalu arsipkan laporan
+                        val id = a.reportId
+                        CoroutineScope(Dispatchers.IO).launch { runCatching { vecs.api.blockSource(id); vecs.api.setReportStatus(id, "ARCHIVED", "Pengirim diblokir dari notifikasi mendesak") } }
+                        close()
+                    }
                     UrgentScreen(
                         name = a.vehicleName, plate = a.plate, label = a.categoryLabel, message = a.message,
                         onOpen = {
@@ -70,6 +76,7 @@ class AlertActivity : ComponentActivity() {
                             close()
                         },
                         onDismiss = confirm,
+                        onBlock = block,
                     )
                 }
             }
@@ -82,7 +89,7 @@ class AlertActivity : ComponentActivity() {
 }
 
 @Composable
-private fun UrgentScreen(name: String?, plate: String, label: String, message: String?, onOpen: () -> Unit, onDismiss: () -> Unit) {
+private fun UrgentScreen(name: String?, plate: String, label: String, message: String?, onOpen: () -> Unit, onDismiss: () -> Unit, onBlock: () -> Unit) {
     Column(Modifier.fillMaxSize().background(HeroBrush).systemBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = .12f)).padding(horizontal = 14.dp, vertical = 6.dp)) {
             Text("NOTIFIKASI MENDESAK · BUKAN PANGGILAN", color = Color.White.copy(alpha = .85f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -102,6 +109,9 @@ private fun UrgentScreen(name: String?, plate: String, label: String, message: S
             Text("Lihat Laporan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }
         Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(40.dp).clickable(onClick = onBlock), contentAlignment = Alignment.Center) {
+            Text("Blokir pengirim ini (iseng/spam)", color = Color.White.copy(alpha = .55f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
         Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(18.dp)).background(com.vehiclecontact.app.ui.Green).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
             Text("Sudah Dibaca", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }

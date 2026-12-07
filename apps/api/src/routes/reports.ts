@@ -57,7 +57,7 @@ export default async function reportRoutes(app: FastifyInstance) {
     if (r.status === 'NEW') { changeStatus(r, 'READ', u.id, 'Dibuka pemilik'); r = ownedReport(u.id, r.id); }
     const attachments = all<any>('SELECT id,mime_type,file_size,width,height FROM report_attachments WHERE report_id=?', r.id);
     return {
-      report: { ...list(r), reporter_phone: r.reporter_phone_encrypted ? decrypt(r.reporter_phone_encrypted) : null, attachments, source_blocked: !!get('SELECT 1 FROM blocked_sources WHERE user_id=? AND source_hash=?', u.id, r.source_ip_hash ?? '') },
+      report: { ...list(r), reporter_phone: r.reporter_phone_encrypted ? decrypt(r.reporter_phone_encrypted) : null, attachments, source_blocked: !!get('SELECT 1 FROM blocked_sources WHERE user_id=? AND source_hash IN (?,?)', u.id, r.source_ip_hash ?? '', r.visitor_hash ?? '') },
     };
   });
 
@@ -87,14 +87,14 @@ export default async function reportRoutes(app: FastifyInstance) {
     const u = requireUser(req);
     const r = ownedReport(u.id, (req.params as any).id);
     if (!r.source_ip_hash) throw new AppError(400, 'NO_SOURCE', 'Sumber laporan tidak diketahui');
-    run('INSERT OR IGNORE INTO blocked_sources(id,user_id,source_hash,reason,created_at) VALUES (?,?,?,?,?)', uuid(), u.id, r.source_ip_hash, `report:${r.id}`, now());
+    for (const h of [r.source_ip_hash, r.visitor_hash]) if (h) run('INSERT OR IGNORE INTO blocked_sources(id,user_id,source_hash,reason,created_at) VALUES (?,?,?,?,?)', uuid(), u.id, h, `report:${r.id}`, now());
     audit(u.id, 'source.blocked', 'report', r.id);
     return { ok: true };
   });
   app.delete('/reports/:id/block-source', async (req) => {
     const u = requireUser(req);
     const r = ownedReport(u.id, (req.params as any).id);
-    run('DELETE FROM blocked_sources WHERE user_id=? AND source_hash=?', u.id, r.source_ip_hash ?? '');
+    run('DELETE FROM blocked_sources WHERE user_id=? AND source_hash IN (?,?)', u.id, r.source_ip_hash ?? '', r.visitor_hash ?? '');
     audit(u.id, 'source.unblocked', 'report', r.id);
     return { ok: true };
   });

@@ -5,7 +5,8 @@ Arsitektur: **Cloudflare Tunnel** membawa trafik HTTPS/WebSocket ke container `a
 ## 1. Siapkan di Cloudflare
 1. **Tunnel:** Zero Trust → Networks → Tunnels → *Create tunnel* (Cloudflared). Salin **token** → `TUNNEL_TOKEN`.
    Di tab *Public Hostname*: hostname `vecs.kukode.in`, service **HTTP** → `app:4000`. (WebSocket otomatis didukung.)
-2. **TURN:** Dashboard → Realtime → TURN → buat key. Salin **Key ID** dan **API token** → `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN`.
+2. **Turnstile (anti-bot, disarankan):** Dashboard → Turnstile → Add widget → domain `vecs.kukode.in` (mode *Managed*) → salin **Site key** dan **Secret key** → `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`. Tanpa ini, laporan/notifikasi/panggilan publik tidak diverifikasi robot.
+3. **TURN:** Dashboard → Realtime → TURN → buat key. Salin **Key ID** dan **API token** → `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN`.
 
 ## 2. Siapkan di TrueNAS
 1. Buat dataset untuk data, mis. `tank/apps/vecs`.

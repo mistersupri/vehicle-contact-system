@@ -32,6 +32,10 @@ export const config = {
   cfTurnKeyId: env.CLOUDFLARE_TURN_KEY_ID ?? '',
   cfTurnApiToken: env.CLOUDFLARE_TURN_API_TOKEN ?? '',
 
+  // Cloudflare Turnstile (anti-bot). Kosong = dinonaktifkan.
+  turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? '',
+  turnstileSecret: env.TURNSTILE_SECRET_KEY ?? '',
+
   // Notifikasi
   telegramBotToken: env.TELEGRAM_BOT_TOKEN ?? '',
   telegramBotUsername: env.TELEGRAM_BOT_USERNAME ?? '',

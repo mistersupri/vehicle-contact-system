@@ -7,6 +7,7 @@ import type { Category } from '../lib/types';
 import { CAT_LABEL, CAT_SHORT, cx } from '../lib/utils';
 import { useCaller } from '../lib/webrtc';
 import { ActiveUi, CallAvatar, CallShell, RoundAction, VehicleChip } from '../components/CallUi';
+import { Turnstile } from '../components/Turnstile';
 import { Button, ErrorNote, Field, Input, Notice, PageLoader, Plate, Sheet, Textarea, VehicleIcon } from '../components/ui';
 
 interface PublicInfo {
@@ -14,13 +15,14 @@ interface PublicInfo {
   vehicle: { plate_number: string; vehicle_type: string; brand: string | null; model: string | null; color: string | null; owner_display_name: string };
   categories: Category[]; limits: { message_max: number; photos_max: number; photo_bytes_max: number };
   calls: { webrtc_enabled: boolean; webrtc_available: boolean; webrtc_unavailable_reason: string | null; pstn_available: boolean; alerts_available: boolean; alerts_required: number; alerts_sent: number; webrtc_locked: boolean };
+  captcha: { site_key: string } | null;
 }
 const CAT_ICON: Record<string, typeof Ban> = { PARKING: ParkingCircle, ACCESS: Ban, LIGHT: Lightbulb, EMERGENCY: TriangleAlert, DAMAGE: ShieldAlert, OTHER: Ellipsis };
 
 export default function PublicVehicle() {
   const { token = '' } = useParams();
   const q = useQuery({ queryKey: ['public', token], queryFn: () => api<PublicInfo>(`/public/vehicles/${token}`), retry: false, refetchInterval: 20_000 });
-  const [report, setReport] = useState(false); const [pstn, setPstn] = useState(false); const [calling, setCalling] = useState(false); const [urgent, setUrgent] = useState(false);
+  const [report, setReport] = useState(false); const [pstn, setPstn] = useState(false); const [calling, setCalling] = useState(false); const [callCaptcha, setCallCaptcha] = useState<string | null>(null); const [askCaptcha, setAskCaptcha] = useState(false); const [urgent, setUrgent] = useState(false);
 
   if (q.isLoading) return <PageLoader />;
   if (q.error) {
@@ -46,7 +48,7 @@ export default function PublicVehicle() {
   const options = (
     <div className="space-y-3">
       <Option primary icon={<MessageSquarePlus />} title="Kirim Laporan" desc="Tulis pesan dan lampirkan foto untuk pemilik kendaraan" onClick={() => setReport(true)} />
-      {c.webrtc_enabled && <Option tone="green" icon={<Phone />} title="Panggil via Internet" desc={!c.webrtc_available ? (reason[c.webrtc_unavailable_reason ?? ''] ?? 'Tidak tersedia') : c.webrtc_locked ? `Terkunci — kirim Notifikasi Mendesak dulu (${c.alerts_sent}/${c.alerts_required})` : 'Panggilan audio gratis melalui WebRTC'} disabled={!c.webrtc_available} onClick={() => (c.webrtc_locked ? setUrgent(true) : setCalling(true))} />}
+      {c.webrtc_enabled && <Option tone="green" icon={<Phone />} title="Panggil via Internet" desc={!c.webrtc_available ? (reason[c.webrtc_unavailable_reason ?? ''] ?? 'Tidak tersedia') : c.webrtc_locked ? `Terkunci — kirim Notifikasi Mendesak dulu (${c.alerts_sent}/${c.alerts_required})` : 'Panggilan audio gratis melalui WebRTC'} disabled={!c.webrtc_available} onClick={() => (c.webrtc_locked ? setUrgent(true) : d.captcha ? setAskCaptcha(true) : setCalling(true))} />}
       {c.alerts_available && <Option tone="red" icon={<BellRing />} title="Notifikasi Mendesak" desc={c.webrtc_enabled && c.alerts_required > 0 ? `Layar penuh di ponsel pemilik · ${Math.min(c.alerts_sent, c.alerts_required)}/${c.alerts_required} untuk membuka panggilan` : 'Layar penuh di ponsel pemilik · tanpa suara panggilan'} onClick={() => setUrgent(true)} />}
       {c.pstn_available && <Option tone="amber" icon={<PhoneForwarded />} title="Telepon Biasa" desc="Mungkin dikenakan biaya pulsa operator" onClick={() => setPstn(true)} />}
     </div>
@@ -77,10 +79,20 @@ export default function PublicVehicle() {
       </div>
 
       <ReportSheet open={report} onClose={() => setReport(false)} token={token} info={d} />
-      <UrgentSheet open={urgent} onClose={() => setUrgent(false)} token={token} info={d} onFallback={() => { setUrgent(false); setReport(true); }} onCall={() => setCalling(true)} />
+      <UrgentSheet open={urgent} onClose={() => setUrgent(false)} token={token} info={d} onFallback={() => { setUrgent(false); setReport(true); }} onCall={() => (d.captcha ? setAskCaptcha(true) : setCalling(true))} />
       <PstnSheet open={pstn} onClose={() => setPstn(false)} token={token} onFallback={() => { setPstn(false); setReport(true); }} />
-      {calling && <CallScreen token={token} plate={v.plate_number} onClose={() => setCalling(false)} onFallback={() => { setCalling(false); setReport(true); }} />}
+      {askCaptcha && d.captcha && <CaptchaSheet siteKey={d.captcha.site_key} onClose={() => setAskCaptcha(false)} onDone={(t) => { setAskCaptcha(false); setCallCaptcha(t); setCalling(true); }} />}
+      {calling && <CallScreen token={token} captcha={callCaptcha} plate={v.plate_number} onClose={() => setCalling(false)} onFallback={() => { setCalling(false); setReport(true); }} />}
     </div>
+  );
+}
+
+function CaptchaSheet({ siteKey, onDone, onClose }: { siteKey: string; onDone: (t: string) => void; onClose: () => void }) {
+  return (
+    <Sheet open onClose={onClose} title="Verifikasi keamanan">
+      <p className="mb-4 text-sm text-muted">Pastikan Anda bukan robot sebelum menelepon pemilik.</p>
+      <Turnstile siteKey={siteKey} onToken={(t) => { if (t) onDone(t); }} />
+    </Sheet>
   );
 }
 
@@ -110,6 +122,7 @@ function ReportSheet({ open, onClose, token, info }: { open: boolean; onClose: (
   const [photos, setPhotos] = useState<Photo[]>([]); const [errors, setErrors] = useState<Record<string, string>>({}); const [error, setError] = useState('');
   const [busy, setBusy] = useState(false); const [done, setDone] = useState<{ ref: string; cat: string; photos: number } | null>(null); const [copied, setCopied] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [cap, setCap] = useState<string | null>(null); const [capKey, setCapKey] = useState(0);
   const max = info.limits.message_max;
   useEffect(() => { if (!open && done) { setDone(null); setCategory(''); setMessage(''); setPhotos([]); setName(''); setPhone(''); } }, [open, done]);
 
@@ -132,13 +145,14 @@ function ReportSheet({ open, onClose, token, info }: { open: boolean; onClose: (
     if (message.length > max) er.message = `Pesan maksimal ${max} karakter`;
     if (phone && !/^[+0-9\s-]{6,30}$/.test(phone)) er.phone = 'Nomor telepon tidak valid';
     setErrors(er); if (Object.keys(er).length) return;
+    if (info.captcha && !cap) { setError('Selesaikan verifikasi keamanan di bawah.'); return; }
     if (photos.some((p) => p.state === 'uploading')) { setError('Tunggu hingga foto selesai diunggah.'); return; }
     setBusy(true); setError('');
     try {
       const ok = photos.filter((p) => p.state === 'ok');
-      const r = await api<{ reference: string }>(`/public/vehicles/${token}/reports`, { body: { category, message: message.trim(), reporter_name: name || null, reporter_phone: phone || null, attachment_ids: ok.map((p) => p.id) } });
+      const r = await api<{ reference: string }>(`/public/vehicles/${token}/reports`, { body: { category, message: message.trim(), reporter_name: name || null, reporter_phone: phone || null, attachment_ids: ok.map((p) => p.id), turnstile_token: cap ?? undefined } });
       setDone({ ref: r.reference, cat: category, photos: ok.length });
-    } catch (e) { if (e instanceof ApiError && e.fields) setErrors(e.fields); setError(errMsg(e)); } finally { setBusy(false); }
+    } catch (e) { if (e instanceof ApiError && e.fields) setErrors(e.fields); setError(errMsg(e)); setCapKey((k) => k + 1); } finally { setBusy(false); }
   };
 
   return (
@@ -185,6 +199,7 @@ function ReportSheet({ open, onClose, token, info }: { open: boolean; onClose: (
           <div className="space-y-3"><span className="label">Opsional</span>
             <Input icon={<User />} value={name} onChange={(e) => setName(e.target.value)} maxLength={150} autoComplete="name" placeholder="Nama Anda" aria-label="Nama Anda" />
             <div><Input icon={<Phone />} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" invalid={!!errors.phone} placeholder="Nomor telepon" aria-label="Nomor telepon" />{errors.phone && <p role="alert" className="mt-1 text-[13px] font-medium text-coral-deep">{errors.phone}</p>}<p className="mt-1.5 text-xs text-muted">Nomor hanya dilihat pemilik kendaraan.</p></div></div>
+          {info.captcha && <Turnstile siteKey={info.captcha.site_key} onToken={setCap} resetKey={capKey} />}
           <ErrorNote>{error}</ErrorNote>
           <Button type="submit" block size="lg" loading={busy}><Send className="h-4 w-4" />Kirim Laporan</Button>
         </form>
@@ -196,6 +211,7 @@ function ReportSheet({ open, onClose, token, info }: { open: boolean; onClose: (
 // ---------------- Notifikasi mendesak (tanpa panggilan, tanpa TURN) ----------------
 function UrgentSheet({ open, onClose, token, info, onFallback, onCall }: { open: boolean; onClose: () => void; token: string; info: PublicInfo; onFallback: () => void; onCall: () => void }) {
   const qc = useQueryClient();
+  const [cap, setCap] = useState<string | null>(null); const [capKey, setCapKey] = useState(0);
   const [category, setCategory] = useState('ACCESS'); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [fallback, setFallback] = useState(false);
   const [done, setDone] = useState<{ ref: string; live: boolean; quiet: boolean } | null>(null);
   useEffect(() => { if (!open) { setDone(null); setError(''); setMessage(''); setFallback(false); } }, [open]);
@@ -205,8 +221,8 @@ function UrgentSheet({ open, onClose, token, info, onFallback, onCall }: { open:
   const cats = info.categories.filter((c) => ['ACCESS', 'PARKING', 'EMERGENCY', 'DAMAGE', 'OTHER'].includes(c.code));
   const send = async () => {
     setBusy(true); setError('');
-    try { const r = await api<any>(`/public/vehicles/${token}/alerts`, { body: { category, message: message.trim() || null } }); setDone({ ref: r.reference, live: r.delivered_live, quiet: r.quiet_hours }); void qc.invalidateQueries({ queryKey: ['public', token] }); }
-    catch (e) { setError(errMsg(e)); setFallback(e instanceof ApiError && e.extra?.fallback === 'message'); } finally { setBusy(false); }
+    try { const r = await api<any>(`/public/vehicles/${token}/alerts`, { body: { category, message: message.trim() || null, turnstile_token: cap ?? undefined } }); setDone({ ref: r.reference, live: r.delivered_live, quiet: r.quiet_hours }); void qc.invalidateQueries({ queryKey: ['public', token] }); }
+    catch (e) { setError(errMsg(e)); setFallback(e instanceof ApiError && e.extra?.fallback === 'message'); } finally { setBusy(false); setCapKey((k) => k + 1); }
   };
   return (
     <Sheet open={open} onClose={onClose} title={done ? 'Notifikasi terkirim' : 'Notifikasi Mendesak'}>
@@ -228,9 +244,10 @@ function UrgentSheet({ open, onClose, token, info, onFallback, onCall }: { open:
           <fieldset><legend className="label">Keperluan</legend>
             <div className="flex flex-wrap gap-2" role="radiogroup">{cats.map((c) => <button key={c.code} type="button" role="radio" aria-checked={category === c.code} onClick={() => setCategory(c.code)} className={cx('rounded-full border px-4 py-2 text-sm font-semibold transition', category === c.code ? 'border-coral bg-coral text-white' : 'border-line bg-white text-ink-3')}>{CAT_LABEL[c.code] ?? c.label}</button>)}</div></fieldset>
           <Field label="Pesan singkat (opsional)"><Textarea className="!min-h-[84px]" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} placeholder="Contoh: Mobil Anda menghalangi pintu keluar, mohon segera dipindahkan." /><span className="mt-1 block text-right text-xs text-muted">{message.length}/300</span></Field>
+          {info.captcha && <Turnstile siteKey={info.captcha.site_key} onToken={setCap} resetKey={capKey} />}
           <ErrorNote>{error}</ErrorNote>
           {fallback && <Button variant="light" block onClick={onFallback}>Kirim laporan biasa</Button>}
-          <Button variant="danger" size="lg" block loading={busy} onClick={send}><BellRing className="h-4 w-4" />Kirim Notifikasi Mendesak</Button>
+          <Button variant="danger" size="lg" block loading={busy} disabled={!!info.captcha && !cap} onClick={send}><BellRing className="h-4 w-4" />Kirim Notifikasi Mendesak</Button>
         </div>)}
     </Sheet>
   );
@@ -259,8 +276,8 @@ function PstnSheet({ open, onClose, token, onFallback }: { open: boolean; onClos
 }
 
 // ---------------- Panggilan WebRTC (layar penuh) ----------------
-function CallScreen({ token, plate, onClose, onFallback }: { token: string; plate: string; onClose: () => void; onFallback: () => void }) {
-  const c = useCaller(token);
+function CallScreen({ token, captcha, plate, onClose, onFallback }: { token: string; captcha: string | null; plate: string; onClose: () => void; onFallback: () => void }) {
+  const c = useCaller(token, captcha);
   useEffect(() => { void c.start(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   const ended = c.state === 'ended';
   const label = { idle: '', mic: 'Meminta izin mikrofon…', calling: 'Memanggil pemilik…', connecting: 'Menyambungkan audio…', connected: 'Terhubung', ended: '' }[c.state];

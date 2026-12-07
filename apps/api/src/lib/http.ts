@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z, ZodError, type ZodTypeAny } from 'zod';
 import { get, now } from '../db.ts';
@@ -49,6 +50,15 @@ export function requireAdmin(req: FastifyRequest, roles: string[] = ['SUPER_ADMI
 }
 
 export const ipHash = (req: FastifyRequest) => hmac(req.ip, 'ip');
+/** Penanda perangkat pengunjung (cookie acak, httpOnly) — melengkapi IP agar pengguna di IP bersama tidak ikut terblokir. */
+export function visitorHash(req: FastifyRequest, reply: FastifyReply): string {
+  let vid = req.cookies?.vcs_vid;
+  if (!vid || !/^[A-Za-z0-9_-]{16,64}$/.test(vid)) {
+    vid = randomBytes(18).toString('base64url');
+    reply.setCookie('vcs_vid', vid, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 365 * 86400 });
+  }
+  return hmac(vid, 'vid');
+}
 export const send = (reply: FastifyReply, data: unknown, status = 200) => reply.status(status).send(data);
 
 export function paging(q: any, def = 20) {
