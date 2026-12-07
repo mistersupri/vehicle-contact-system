@@ -41,7 +41,7 @@ Platform yang dihasilkan:
 
 | Peran | Akses | Catatan implementasi |
 |---|---|---|
-| **Pengunjung/pelapor** | Halaman publik `/v/:token`, kirim laporan + foto, panggil WebRTC/PSTN, cek status laporan lewat referensi | Tanpa login. Identitas diganti `client_id` acak + hash IP untuk anti-spam |
+| **Pengunjung/pelapor** | Halaman publik `/s/<id acak>`, kirim laporan + foto, panggil WebRTC/PSTN, cek status laporan lewat referensi | Tanpa login. Identitas diganti `client_id` acak + hash IP untuk anti-spam |
 | **Pemilik** | Kendaraan, QR, laporan, panggilan, notifikasi, pengaturan | Web/PWA dan Android. Otorisasi berbasis kepemilikan: data akun lain mengembalikan **404** |
 | **Administrator** | Panel `/admin`: pengguna, kendaraan, laporan, panggilan, integrasi, penyalahgunaan, audit, pengaturan | Peran `SUPER_ADMIN`/`ADMIN`/`MODERATOR`; **MFA TOTP wajib**; dibuat hanya lewat CLI `npm run seed:admin` (belum ada UI pembuatan admin) |
 
@@ -59,7 +59,7 @@ Platform yang dihasilkan:
 Daftar (nama, email, sandi ≥10 karakter huruf+angka) → server membuat akun `PENDING` dan mengirim **email verifikasi** (SMTP) → klik tautan (berlaku 24 jam, sekali pakai) → akun `ACTIVE` → login. Bila SMTP belum diatur, UI memberi tahu dan **admin dapat memverifikasi manual**. Respons registrasi identik untuk email yang sudah terdaftar (anti-enumerasi).
 
 ### 5.2 Pendaftaran kendaraan dan QR
-Pemilik mengisi pelat, jenis, merek/model/warna (opsional), dan **nama tampilan publik** → sistem membuat token acak 256-bit → QR mengarah ke `https://<domain>/v/<token>` → unduh PNG/SVG, cetak stiker, bagikan, **ganti** (token lama langsung tidak berlaku) atau **cabut**.
+Pemilik mengisi pelat, jenis, merek/model/warna (opsional), dan **nama tampilan publik** → sistem membuat token acak 256-bit → QR mengarah ke `https://<domain>/q/<token>`. Saat dipindai, server membalas redirect 302 ke URL dinamis `/s/<id acak>` (berlaku `scan_session_minutes`, default 120 menit; token permanen tidak pernah tampil di bar alamat/riwayat/hasil bagikan). Stiker lama `/v/<token>` tetap berfungsi lewat redirect yang sama; sesi kedaluwarsa menampilkan "pindai ulang" → unduh PNG/SVG, cetak stiker, bagikan, **ganti** (token lama langsung tidak berlaku) atau **cabut**.
 
 ### 5.3 Pengunjung mengirim laporan
 Pindai QR → halaman kendaraan → pilih kategori → tulis pesan (≤1.000 karakter) → (opsional) hingga 3 foto, nama, nomor telepon → kirim → tampil **nomor referensi** (`VCS-XXXXXXXXXX`). Di server: laporan + riwayat status + event outbox disimpan dalam **satu transaksi**; worker membuat pengiriman per kanal aktif.

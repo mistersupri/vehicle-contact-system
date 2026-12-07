@@ -27,7 +27,7 @@ class LiveServerTest {
         assertTrue(jar.hasSession()); assertEquals("demo@example.com", api.me().email)
         val sum = api.summary(); assertTrue(sum.vehicles.total >= 1)
         val vs = api.vehicles(); assertTrue(vs.isNotEmpty()); val v = vs.first { it.qr != null }
-        assertTrue(v.qr!!.public_url.contains("/v/"))
+        assertTrue(v.qr!!.public_url.contains("/q/"))
         val png = api.qrPng(v.id); assertEquals(0x89.toByte(), png[0]) // magic PNG
         val rs = api.reports(); assertTrue(rs.reports.isNotEmpty())
         val withPhoto = rs.reports.firstOrNull { it.photo_count > 0 }
@@ -51,7 +51,7 @@ class LiveServerTest {
         assumeTrue(base != null)
         api.login("demo@example.com", "Demo12345!")
         val vehicle = api.vehicles().first { it.qr != null && it.status == "ACTIVE" }
-        val token = vehicle.qr!!.public_url.substringAfter("/v/")
+        val token = vehicle.qr!!.public_url.substringAfter("/q/")
         val events = LinkedBlockingQueue<SignalEvent>()
         val wsUrl = base.replaceFirst("http", "ws") + "/api/v1/call-signaling"
         val owner = http.newWebSocket(Request.Builder().url(wsUrl).build(), object : WebSocketListener() {

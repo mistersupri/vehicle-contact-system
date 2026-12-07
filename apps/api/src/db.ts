@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS qr_codes (
   token_encrypted TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT, replaced_by_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_qr_vehicle ON qr_codes(vehicle_id);
+CREATE TABLE IF NOT EXISTS scan_sessions (
+  id_hash TEXT PRIMARY KEY, qr_id TEXT NOT NULL REFERENCES qr_codes(id), created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scan_exp ON scan_sessions(expires_at);
 CREATE TABLE IF NOT EXISTS reports (
   id TEXT PRIMARY KEY, public_reference TEXT NOT NULL UNIQUE, vehicle_id TEXT NOT NULL REFERENCES vehicles(id),
   category TEXT NOT NULL, message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'NEW',
@@ -175,6 +179,7 @@ export const DEFAULT_SETTINGS = {
   alert_cooldown_seconds: 30, // jeda antar notifikasi mendesak per kendaraan
   alerts_daily_limit: 10, // maks. notifikasi mendesak per kendaraan per 24 jam
   abuse_freeze_threshold: 5, // QR dibekukan otomatis bila dilaporkan penyalahgunaan oleh N sumber berbeda dalam 24 jam
+  scan_session_minutes: 120, // masa berlaku URL dinamis hasil pindai QR
   alerts_before_call: 3, // notifikasi mendesak yang harus dikirim pengunjung sebelum boleh menelepon (0 = langsung)
   pstn_daily_limit_per_vehicle: 5,
   pstn_allowed_prefixes: '+62',

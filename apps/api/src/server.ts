@@ -12,6 +12,7 @@ import { AppError, zodToApp } from './lib/http.ts';
 import { get } from './db.ts';
 import authRoutes from './routes/auth.ts';
 import vehicleRoutes from './routes/vehicles.ts';
+import { createScanSession } from './lib/scan.ts';
 import publicRoutes from './routes/public.ts';
 import reportRoutes from './routes/reports.ts';
 import notificationRoutes from './routes/notifications.ts';
@@ -61,6 +62,14 @@ export async function buildApp() {
     await api.register(adminRoutes);
     await api.register(webhookRoutes);
   }, { prefix: '/api/v1' });
+
+  // Pindai QR: /q/<token QR> (dan /v/<token> lama) → 302 ke URL dinamis /s/<id acak> yang berumur pendek
+  const scan = async (req: any, reply: any) => reply
+    .header('cache-control', 'no-store').header('referrer-policy', 'no-referrer').header('x-robots-tag', 'noindex, nofollow')
+    .redirect(`/s/${createScanSession(String(req.params.token))}`, 302);
+  const scanLimit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
+  app.get('/q/:token', scanLimit, scan);
+  app.get('/v/:token', scanLimit, scan);
 
   // Hasil build frontend (SPA fallback) bila tersedia; satu-satunya handler "not found"
   const dist = resolve(import.meta.dirname, '../../web/dist');

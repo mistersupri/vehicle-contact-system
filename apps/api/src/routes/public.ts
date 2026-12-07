@@ -16,8 +16,12 @@ import { getTelephony, telephonyReady } from '../lib/telephony.ts';
 /** Cari kendaraan dari token QR. Mengembalikan status agar halaman bisa menampilkan "QR tidak aktif". */
 export function resolveToken(token: string) {
   if (!token || token.length > 200) throw notFound('Kendaraan');
-  const row = get<any>(
-    `SELECT q.id AS qr_id, q.revoked_at, v.* FROM qr_codes q JOIN vehicles v ON v.id=q.vehicle_id WHERE q.token_hash=?`, hmac(token, 'qr'));
+  // URL dinamis (/s/<id acak>): berlaku sementara dan mati bersama QR-nya; token QR permanen tetap diterima untuk kompatibilitas
+  const sess = get<any>('SELECT qr_id, expires_at FROM scan_sessions WHERE id_hash=?', hmac(token, 'scan'));
+  if (sess && sess.expires_at < now()) throw new AppError(410, 'SESSION_EXPIRED', 'Sesi pindai berakhir. Pindai ulang QR di kendaraan.');
+  const row = sess
+    ? get<any>(`SELECT q.id AS qr_id, q.revoked_at, v.* FROM qr_codes q JOIN vehicles v ON v.id=q.vehicle_id WHERE q.id=?`, sess.qr_id)
+    : get<any>(`SELECT q.id AS qr_id, q.revoked_at, v.* FROM qr_codes q JOIN vehicles v ON v.id=q.vehicle_id WHERE q.token_hash=?`, hmac(token, 'qr'));
   if (!row) throw notFound('Kendaraan');
   const owner = get<any>('SELECT status, deleted_at FROM users WHERE id=?', row.user_id);
   const active = !row.revoked_at && row.status === 'ACTIVE' && !row.deleted_at && owner?.status === 'ACTIVE';

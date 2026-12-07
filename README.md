@@ -2,7 +2,7 @@
 
 Hubungi pemilik kendaraan lewat **QR Code** — tanpa membuka nomor pribadi. Pengunjung memindai QR, lalu mengirim **laporan + foto** atau **menelepon lewat internet (WebRTC)** tanpa akun. Pemilik mengelola semuanya lewat dashboard (web/PWA) dan dikabari via WhatsApp/Telegram. Berdasarkan `Vehicle Contact System — PRD v1.0`.
 
-* **Web/PWA** (`apps/web`): React + Vite + TypeScript + Tailwind. Landing, halaman publik `/v/:token`, dashboard pemilik `/app`, panel admin `/admin`. Dapat dipasang (manifest + service worker).
+* **Web/PWA** (`apps/web`): React + Vite + TypeScript + Tailwind. Landing, halaman publik `/s/:id` (QR → `/q/:token` → redirect ke id acak berumur pendek), dashboard pemilik `/app`, panel admin `/admin`. Dapat dipasang (manifest + service worker).
 * **Android native** (`apps/android`): Kotlin + Compose, panggilan masuk layar penuh tanpa Firebase — lihat **[docs/ANDROID.md](docs/ANDROID.md)**.
 * **API** (`apps/api`): Node 22 + Fastify, REST `/api/v1`, signaling WebSocket `/api/v1/call-signaling`, worker notifikasi (outbox + retry).
 * **Notifikasi Mendesak:** selain panggilan, pengunjung dapat mengirim pemberitahuan **layar penuh bergaya panggilan tanpa audio/WebRTC** — tidak memakai Cloudflare TURN. Panggilan internet baru terbuka setelah pengunjung mengirim **3 notifikasi mendesak**; pemilik cukup menekan "Sudah dibaca".

@@ -43,7 +43,7 @@ async function owner(email: string) {
   return c;
 }
 const car = { name: 'Mobil Harian', plate_number: 'B 1234 ABC', vehicle_type: 'Mobil', brand: 'Toyota', model: 'Avanza', color: 'Putih', owner_display_name: 'Mobil Andri' };
-const tokenOf = (u: string) => u.split('/v/')[1];
+const tokenOf = (u: string) => u.split('/q/')[1];
 
 function openWs(cookie: string) {
   const ws = new WebSocket(base.replace('http', 'ws') + '/api/v1/call-signaling', { headers: { cookie } });
@@ -113,4 +113,36 @@ test('tautan di pesan pengunjung disembunyikan pada notifikasi; QR dibekukan oto
   assert.equal((await vis.post('/public/abuse-reports', { vehicle_token: t, message: 'iseng lagi lagi' })).status, 201);
   assert.equal(get<any>('SELECT status FROM vehicles WHERE id=?', v.id).status, 'INACTIVE');
   assert.equal(all<any>("SELECT 1 FROM outbox WHERE event_type='vehicle.frozen'").length, 1);
+});
+
+test('QR berisi /q/<token>; pindai → 302 ke URL dinamis /s/<id acak> yang berumur pendek dan mati bersama QR-nya', async () => {
+  const { setSetting } = await import('../src/db.ts');
+  const o = await owner('scan@example.com');
+  const v = (await o.post('/vehicles', { ...car, plate_number: 'B 3 SC' })).body.vehicle;
+  assert.match(v.qr.public_url, /\/q\/[A-Za-z0-9_-]{30,}$/);
+  const t = tokenOf(v.qr.public_url);
+  const hop = async (path: string) => { const r = await fetch(base + path, { redirect: 'manual' }); return { status: r.status, loc: r.headers.get('location') ?? '', cc: r.headers.get('cache-control') }; };
+
+  const a = await hop(`/q/${t}`), b = await hop(`/q/${t}`), legacy = await hop(`/v/${t}`);
+  for (const r of [a, b, legacy]) { assert.equal(r.status, 302); assert.match(r.loc, /^\/s\/[A-Za-z0-9_-]{20,}$/); assert.equal(r.cc, 'no-store'); }
+  assert.notEqual(a.loc, b.loc, 'id acak berbeda tiap pindai');
+  assert.ok(!a.loc.includes(t), 'URL dinamis tidak memuat token QR');
+
+  const sid = a.loc.slice(3);
+  const info = await new Client().get(`/public/vehicles/${sid}`);
+  assert.equal(info.status, 200); assert.equal(info.body.vehicle.plate_number, 'B 3 SC');
+  assert.equal((await new Client().post(`/public/vehicles/${sid}/reports`, { category: 'PARKING', message: 'via sesi', ...T })).status, 201);
+
+  // token tak dikenal: tetap redirect, halaman menampilkan 404
+  const unk = await hop('/q/' + 'x'.repeat(43)); assert.equal(unk.status, 302);
+  assert.equal((await new Client().get(`/public/vehicles/${unk.loc.slice(3)}`)).status, 404);
+
+  // kedaluwarsa
+  run("UPDATE scan_sessions SET expires_at=? WHERE expires_at>?", new Date(Date.now() - 1000).toISOString(), new Date().toISOString());
+  const gone = await new Client().get(`/public/vehicles/${sid}`);
+  assert.equal(gone.status, 410); assert.equal(gone.body.error.code, 'SESSION_EXPIRED');
+  // QR dicabut → sesi baru menampilkan tidak aktif
+  const c = await hop(`/q/${t}`); setSetting('scan_session_minutes', 120);
+  await o.post(`/vehicles/${v.id}/qr/revoke`, {});
+  assert.equal((await new Client().get(`/public/vehicles/${c.loc.slice(3)}`)).body.active, false);
 });

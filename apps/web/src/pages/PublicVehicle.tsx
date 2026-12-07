@@ -27,6 +27,7 @@ export default function PublicVehicle() {
   if (q.isLoading) return <PageLoader />;
   if (q.error) {
     const nf = q.error instanceof ApiError && q.error.status === 404;
+    if (q.error instanceof ApiError && q.error.status === 410) return <Frame><Status icon={<QrCode />} title="Sesi pindai berakhir">Tautan ini hanya berlaku sementara. Pindai ulang QR di kendaraan untuk melanjutkan.</Status></Frame>;
     return <Frame><Status icon={<QrCode />} title={nf ? 'QR tidak dikenali' : 'Gagal memuat halaman'}>{nf ? 'Kode QR ini tidak terdaftar. Pastikan Anda memindai QR yang benar.' : errMsg(q.error)}{!nf && <div className="mt-5"><Button onClick={() => q.refetch()}>Coba lagi</Button></div>}</Status></Frame>;
   }
   const d = q.data!;

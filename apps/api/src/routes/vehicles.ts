@@ -16,7 +16,7 @@ const vehicleSchema = z.object({
   owner_display_name: z.string().trim().min(2, 'Nama tampilan wajib diisi').max(150),
 });
 
-export const publicUrl = (token: string) => `${config.appUrl}/v/${token}`;
+export const publicUrl = (token: string) => `${config.appUrl}/q/${token}`;
 
 function createQr(vehicleId: string, replaces?: string) {
   const token = randomToken(32); // 256 bit

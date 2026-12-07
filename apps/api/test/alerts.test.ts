@@ -43,7 +43,7 @@ async function owner(email: string) {
   return c;
 }
 const car = { name: 'Mobil Harian', plate_number: 'B 1234 ABC', vehicle_type: 'Mobil', brand: 'Toyota', model: 'Avanza', color: 'Putih', owner_display_name: 'Mobil Andri' };
-const tokenOf = (u: string) => u.split('/v/')[1];
+const tokenOf = (u: string) => u.split('/q/')[1];
 
 function openWs(cookie: string) {
   const ws = new WebSocket(base.replace('http', 'ws') + '/api/v1/call-signaling', { headers: { cookie } });

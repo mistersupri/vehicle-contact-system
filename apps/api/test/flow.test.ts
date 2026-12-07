@@ -53,7 +53,7 @@ async function signup(email: string, name = 'Tester') {
   return c;
 }
 const vehicleBody = { plate_number: 'b 1234 xyz', vehicle_type: 'Mobil', brand: 'Toyota', model: 'Avanza', color: 'Putih', owner_display_name: 'Budi S.' };
-const tokenOf = (url: string) => url.split('/v/')[1];
+const tokenOf = (url: string) => url.split('/q/')[1];
 
 test('auth: password lemah ditolak, login butuh verifikasi email, CSRF header wajib', async () => {
   const c = new Client();

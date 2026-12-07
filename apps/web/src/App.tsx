@@ -40,7 +40,7 @@ export default function App() {
           <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/forgot-password" element={<Forgot />} />
           <Route path="/reset-password" element={<Reset />} />
-          <Route path="/v/:token" element={<PublicVehicle />} />
+          <Route path="/s/:token" element={<PublicVehicle />} />
           <Route path="/privasi" element={<Privacy />} />
           <Route path="/penyalahgunaan" element={<Abuse />} />
 
